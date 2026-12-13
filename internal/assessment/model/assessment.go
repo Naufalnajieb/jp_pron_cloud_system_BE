@@ -20,23 +20,23 @@ type SpeechAssessment struct {
     ID string `json:"id"`
     PracticeSessionID string `json:"practice_session_id"`
     ExerciseID string `json:"exercise_id"`
-    AudioKey string `json:"audio_key"`
+    AudioKey string `json:"-"`
     Status AssessmentStatus `json:"status"`
     RecognizedText *string `json:"recognized_text,omitempty"`
     PronunciationScore *float64 `json:"pronunciation_score,omitempty"`
     Feedback json.RawMessage `json:"feedback,omitempty"`
-    ProcessingError *string `json:"processing_error,omitempty"`
+    ProcessingError *string `json:"-"`
     SubmittedAt time.Time `json:"submitted_at"`
     ProcessedAt *time.Time `json:"processed_at,omitempty"`
     CreatedAt time.Time `json:"created_at"`
     UpdatedAt time.Time `json:"updated_at"`
 }
 
-// CreateAssessmentInput berisi data yang dibutuhkan untuk mengajukan penilaian.
+// CreateAssessmentInput berisi data internal untuk mengajukan penilaian.
 type CreateAssessmentInput struct {
     PracticeSessionID string `json:"practice_session_id"`
     ExerciseID string `json:"exercise_id"`
-    AudioKey string `json:"audio_key"`
+    AudioKey string `json:"-"`
 }
 
 // AssessmentResult berisi hasil analisis dari Speech Worker.

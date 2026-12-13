@@ -420,3 +420,13 @@ func (f *fakeAssessmentRepository) ClaimNextQueued(
 ) (*model.SpeechAssessment, error) {
     return nil, nil
 }
+
+// ValidatePracticeSession menyediakan hasil validasi sesi untuk unit test.
+func (f *fakeAssessmentRepository) ValidatePracticeSession(
+    _ context.Context,
+    _ string,
+    _ string,
+    _ string,
+) (bool, error) {
+    return true, nil
+}

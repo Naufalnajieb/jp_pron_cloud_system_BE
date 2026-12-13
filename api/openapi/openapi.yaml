@@ -1,0 +1,515 @@
+openapi: 3.0.3
+
+info:
+  title: Japanese Pronunciation Cloud System API
+  version: 1.0.0
+  description: >
+    API untuk pembelajaran dan penilaian pelafalan bahasa Jepang.
+    Autentikasi menggunakan Amazon Cognito Access Token.
+
+servers:
+  - url: https://api.example.com
+    description: Production API melalui Caddy reverse proxy.
+
+tags:
+  - name: Learning
+  - name: Practice
+  - name: Assessment
+  - name: Progress
+
+components:
+  securitySchemes:
+    CognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Amazon Cognito Access Token.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+
+    Exercise:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        lesson_id:
+          type: string
+          format: uuid
+        sentence_ja:
+          type: string
+        reading_kana:
+          type: string
+        romaji:
+          type: string
+        translation:
+          type: string
+        jlpt_level:
+          type: string
+        topic:
+          type: string
+        reference_audio_key:
+          type: string
+
+    ExerciseListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exercise"
+        meta:
+          type: object
+          properties:
+            page:
+              type: integer
+            page_size:
+              type: integer
+
+    ExerciseResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Exercise"
+
+    PracticeSession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          nullable: true
+        exercise_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - in_progress
+            - completed
+            - abandoned
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SpeechAssessment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        practice_session_id:
+          type: string
+          format: uuid
+        exercise_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - queued
+            - processing
+            - completed
+            - failed
+        recognized_text:
+          type: string
+          nullable: true
+        pronunciation_score:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+        feedback:
+          type: object
+          nullable: true
+          additionalProperties: true
+        submitted_at:
+          type: string
+          format: date-time
+        processed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ProgressSummary:
+      type: object
+      properties:
+        user_id:
+          type: string
+        total_sessions:
+          type: integer
+        completed_sessions:
+          type: integer
+        total_assessments:
+          type: integer
+        completed_assessments:
+          type: integer
+        average_pronunciation_score:
+          type: number
+          nullable: true
+        highest_pronunciation_score:
+          type: number
+          nullable: true
+        last_practice_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ScoreHistoryItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        practice_session_id:
+          type: string
+          format: uuid
+        exercise_id:
+          type: string
+          format: uuid
+        recognized_text:
+          type: string
+          nullable: true
+        pronunciation_score:
+          type: number
+        submitted_at:
+          type: string
+          format: date-time
+        processed_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ScoreHistoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoreHistoryItem"
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+paths:
+  /api/v1/exercises:
+    get:
+      tags:
+        - Learning
+      summary: Mendapatkan daftar exercise
+      description: Endpoint konten belajar yang dapat diakses tanpa login.
+      security: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: level
+          in: query
+          schema:
+            type: string
+        - name: topic
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Daftar exercise berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExerciseListResponse"
+        "400":
+          description: Parameter tidak valid.
+
+  /api/v1/exercises/random:
+    get:
+      tags:
+        - Learning
+      summary: Mendapatkan exercise acak
+      security: []
+      parameters:
+        - name: level
+          in: query
+          schema:
+            type: string
+        - name: topic
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Exercise acak berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExerciseResponse"
+        "404":
+          description: Exercise tidak ditemukan.
+
+  /api/v1/exercises/{id}:
+    get:
+      tags:
+        - Learning
+      summary: Mendapatkan detail exercise
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detail exercise ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExerciseResponse"
+        "404":
+          description: Exercise tidak ditemukan.
+
+  /api/v1/sessions:
+    post:
+      tags:
+        - Practice
+      summary: Membuat sesi latihan
+      security:
+        - CognitoBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - exercise_id
+              properties:
+                exercise_id:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Sesi latihan berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeSession"
+        "400":
+          description: Request tidak valid.
+        "401":
+          description: Access token tidak valid.
+
+  /api/v1/sessions/{id}:
+    get:
+      tags:
+        - Practice
+      summary: Mendapatkan detail sesi latihan
+      security:
+        - CognitoBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Sesi latihan ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeSession"
+        "404":
+          description: Sesi tidak ditemukan atau bukan milik pengguna.
+
+  /api/v1/sessions/{id}/complete:
+    post:
+      tags:
+        - Practice
+      summary: Menyelesaikan sesi latihan
+      security:
+        - CognitoBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Sesi berhasil diselesaikan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeSession"
+        "404":
+          description: Sesi tidak ditemukan.
+        "409":
+          description: Status sesi tidak memungkinkan untuk diselesaikan.
+
+  /api/v1/assessments/upload:
+    post:
+      tags:
+        - Assessment
+      summary: Mengunggah rekaman audio dan membuat assessment
+      security:
+        - CognitoBearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - practice_session_id
+                - exercise_id
+                - audio
+              properties:
+                practice_session_id:
+                  type: string
+                  format: uuid
+                exercise_id:
+                  type: string
+                  format: uuid
+                audio:
+                  type: string
+                  format: binary
+      responses:
+        "202":
+          description: Audio diterima dan masuk antrean penilaian.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpeechAssessment"
+        "400":
+          description: Request upload tidak valid.
+        "401":
+          description: Access token tidak valid.
+        "404":
+          description: Sesi tidak ditemukan atau bukan milik pengguna.
+        "413":
+          description: Audio melebihi batas 10 MB.
+        "415":
+          description: Format audio tidak didukung.
+
+  /api/v1/assessments/{id}:
+    get:
+      tags:
+        - Assessment
+      summary: Mendapatkan status atau hasil assessment
+      security:
+        - CognitoBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Assessment ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpeechAssessment"
+        "404":
+          description: Assessment tidak ditemukan atau bukan milik pengguna.
+
+  /api/v1/progress/{user_id}/summary:
+    get:
+      tags:
+        - Progress
+      summary: Mendapatkan ringkasan progres pengguna
+      security:
+        - CognitoBearer: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: Gunakan nilai me untuk pengguna yang sedang login.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Ringkasan progres berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressSummary"
+        "404":
+          description: Progres tidak ditemukan.
+
+  /api/v1/progress/{user_id}/history:
+    get:
+      tags:
+        - Progress
+      summary: Mendapatkan riwayat skor pelafalan
+      security:
+        - CognitoBearer: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: Gunakan nilai me untuk pengguna yang sedang login.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Riwayat skor berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreHistoryPage"
+        "404":
+          description: Progres tidak ditemukan.

@@ -6,7 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-
+    
+    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/auth"
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/practice/model"
 )
 
@@ -88,8 +89,13 @@ func (h *SessionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// User ID sementara diterima dari request untuk kebutuhan development lokal.
-	session, err := h.service.Create(r.Context(), input.UserID, input)
+	// Mengambil identitas pengguna dari token jika autentikasi aktif.
+    userID := input.UserID
+    if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+        userID = &principal.Subject
+    }
+
+    session, err := h.service.Create(r.Context(), userID, input)
 	if err != nil {
 		handleServiceError(w, err)
 		return
@@ -108,6 +114,13 @@ func (h *SessionHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+    if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+        if !isSessionOwnedBy(session, principal) {
+            writeError(w, http.StatusNotFound, "practice session not found")
+            return
+        }
+    }
+
 	writeJSON(w, http.StatusOK, session)
 }
 
@@ -115,11 +128,29 @@ func (h *SessionHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 func (h *SessionHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 
-	session, err := h.service.Complete(r.Context(), sessionID)
-	if err != nil {
-		handleServiceError(w, err)
-		return
-	}
+	existingSession, err := h.service.GetByID(r.Context(), sessionID)
+    if err != nil {
+        handleServiceError(w, err)
+        return
+    }
+
+    if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+        if !isSessionOwnedBy(existingSession, principal) {
+            writeError(w, http.StatusNotFound, "practice session not found")
+            return
+        }
+    }
+
+    session, err := h.service.Complete(r.Context(), sessionID)
+    if err != nil {
+        handleServiceError(w, err)
+        return
+    }
 
 	writeJSON(w, http.StatusOK, session)
+}
+
+// isSessionOwnedBy memastikan sesi merupakan milik pengguna yang terautentikasi.
+func isSessionOwnedBy(session *model.PracticeSession, principal auth.Principal) bool {
+    return session.UserID != nil && *session.UserID == principal.Subject
 }

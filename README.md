@@ -66,7 +66,6 @@ Do not use `down -v` unless the local database volume is intentionally being del
 
 ### Speech Assessment
 
-- POST /api/v1/assessments
 - POST /api/v1/assessments/upload
 - GET /api/v1/assessments/{id}
 

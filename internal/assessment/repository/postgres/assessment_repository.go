@@ -429,3 +429,37 @@ func (r *AssessmentRepository) Retry(
 
     return nil, model.ErrInvalidStatus
 }
+
+// ValidatePracticeSession memastikan sesi, exercise, dan pemiliknya cocok.
+func (r *AssessmentRepository) ValidatePracticeSession(
+    ctx context.Context,
+    sessionID string,
+    exerciseID string,
+    userID string,
+) (bool, error) {
+    const query = `
+        SELECT EXISTS (
+            SELECT 1
+            FROM practice_sessions
+            WHERE id = $1
+                AND exercise_id = $2
+                AND user_id = $3
+        )
+    `
+
+    var valid bool
+
+    err := r.db.QueryRow(
+        ctx,
+        query,
+        sessionID,
+        exerciseID,
+        userID,
+    ).Scan(&valid)
+
+    if err != nil {
+        return false, fmt.Errorf("validate practice session ownership: %w", err)
+    }
+
+    return valid, nil
+}

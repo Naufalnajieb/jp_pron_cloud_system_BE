@@ -12,6 +12,7 @@ import (
 
     "github.com/jackc/pgx/v5/pgxpool"
 
+    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/auth"
     "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/handler"
     postgresRepo "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/repository/postgres"
     "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/routes"
@@ -38,6 +39,12 @@ func run() error {
         syscall.SIGTERM,
     )
     defer stop()
+
+    // Membuat middleware autentikasi dan CORS.
+    securityMiddleware, err := auth.NewMiddlewareFromEnv(rootCtx)
+    if err != nil {
+        return err
+    }
 
     dbPool, err := pgxpool.New(rootCtx, cfg.DatabaseURL)
     if err != nil {
@@ -103,8 +110,8 @@ func run() error {
     })
 
     server := &http.Server{
-        Addr:              cfg.HTTPAddr,
-        Handler:           mux,
+        Addr: cfg.HTTPAddr,
+        Handler: securityMiddleware.Wrap(mux),
         ReadHeaderTimeout: 5 * time.Second,
     }
 

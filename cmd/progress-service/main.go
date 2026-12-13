@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/auth"
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/config"
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/progress/handler"
 	progresspostgres "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/progress/repository/postgres"
@@ -48,6 +49,12 @@ func run() error {
 		syscall.SIGTERM,
 	)
 	defer stop()
+
+	// Membuat middleware autentikasi dan CORS.
+	securityMiddleware, err := auth.NewMiddlewareFromEnv(rootCtx)
+	if err != nil {
+		return err
+	}
 
 	// Membuat connection pool PostgreSQL.
 	dbPool, err := pgxpool.New(rootCtx, cfg.DatabaseURL)
@@ -99,8 +106,8 @@ func run() error {
 
 	// Membuat HTTP server dengan timeout untuk header request.
 	server := &http.Server{
-		Addr:              httpAddr,
-		Handler:           mux,
+		Addr: httpAddr,
+		Handler: securityMiddleware.Wrap(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

@@ -121,3 +121,27 @@ func (s *AssessmentService) Fail(
 
     return s.repository.Fail(ctx, id, message)
 }
+
+// ValidatePracticeSession memeriksa kepemilikan sesi sebelum assessment dibuat.
+func (s *AssessmentService) ValidatePracticeSession(
+    ctx context.Context,
+    sessionID string,
+    exerciseID string,
+    userID string,
+) (bool, error) {
+    if !validateUUID(sessionID) || !validateUUID(exerciseID) {
+        return false, model.ErrInvalidInput
+    }
+
+    userID = strings.TrimSpace(userID)
+    if userID == "" || len(userID) > 255 {
+        return false, model.ErrInvalidInput
+    }
+
+    return s.repository.ValidatePracticeSession(
+        ctx,
+        sessionID,
+        exerciseID,
+        userID,
+    )
+}

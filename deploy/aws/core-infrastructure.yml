@@ -1,0 +1,382 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  Core AWS infrastructure for Japanese Pronunciation Cloud System.
+  Creates private audio storage, Cognito authentication, ECR repositories,
+  CloudWatch log groups, and an EC2 instance role.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC where the backend EC2 instance will run.
+
+Resources:
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "jp-pron-audio-${AWS::AccountId}-${AWS::Region}"
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDatabaseBackups
+            Prefix: backups/
+            Status: Enabled
+            ExpirationInDays: 30
+
+  AudioBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AudioBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt AudioBucket.Arn
+              - !Sub "${AudioBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  CognitoUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: jp-pron-users
+
+      UsernameAttributes:
+        - email
+
+      AutoVerifiedAttributes:
+        - email
+
+      MfaConfiguration: OFF
+
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 7
+
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+
+  CognitoAppClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: jp-pron-web-client
+      UserPoolId: !Ref CognitoUserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  LearningRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-learning-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  PracticeRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-practice-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  AssessmentRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-assessment-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  ProgressRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-progress-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  SpeechWorkerRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-speech-worker
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  PronunciadaRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pronunciada
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  MigrationRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-migrate
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
+  LearningLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/learning-service
+      RetentionInDays: 14
+
+  PracticeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/practice-service
+      RetentionInDays: 14
+
+  AssessmentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/assessment-service
+      RetentionInDays: 14
+
+  ProgressLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/progress-service
+      RetentionInDays: 14
+
+  SpeechWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/speech-worker
+      RetentionInDays: 14
+
+  PronunciadaLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/pronunciada
+      RetentionInDays: 14
+
+  MigrationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/migrate
+      RetentionInDays: 14
+
+  PostgresLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/postgres
+      RetentionInDays: 14
+
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public HTTP and HTTPS access for the backend reverse proxy.
+      VpcId: !Ref VpcId
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+
+  BackendInstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: jp-pron-backend-ec2-role
+
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+      Policies:
+        - PolicyName: AudioS3Access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AccessAudioObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "${AudioBucket.Arn}/audio/*"
+
+              - Sid: ManageDatabaseBackups
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                  - s3:ListMultipartUploadParts
+                Resource: !Sub "${AudioBucket.Arn}/backups/*"
+
+              - Sid: ListBackupMultipartUploads
+                Effect: Allow
+                Action:
+                  - s3:ListBucketMultipartUploads
+                Resource: !GetAtt AudioBucket.Arn
+
+        - PolicyName: ECRImagePull
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource:
+                  - !GetAtt LearningRepository.Arn
+                  - !GetAtt PracticeRepository.Arn
+                  - !GetAtt AssessmentRepository.Arn
+                  - !GetAtt ProgressRepository.Arn
+                  - !GetAtt SpeechWorkerRepository.Arn
+                  - !GetAtt PronunciadaRepository.Arn
+                  - !GetAtt MigrationRepository.Arn
+
+        - PolicyName: CloudWatchLogsWrite
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/jp-pron/*:log-stream:*"
+
+        - PolicyName: ReadDeploymentParameters
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/jp-pron/prod/*"
+
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
+
+  BackendInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: jp-pron-backend-instance-profile
+      Roles:
+        - !Ref BackendInstanceRole
+
+Outputs:
+  AudioBucketName:
+    Value: !Ref AudioBucket
+
+  CognitoUserPoolId:
+    Value: !Ref CognitoUserPool
+
+  CognitoAppClientId:
+    Value: !Ref CognitoAppClient
+
+  BackendSecurityGroupId:
+    Value: !Ref BackendSecurityGroup
+
+  BackendInstanceProfileName:
+    Value: !Ref BackendInstanceProfile
+
+  LearningRepositoryUri:
+    Value: !GetAtt LearningRepository.RepositoryUri
+
+  PracticeRepositoryUri:
+    Value: !GetAtt PracticeRepository.RepositoryUri
+
+  AssessmentRepositoryUri:
+    Value: !GetAtt AssessmentRepository.RepositoryUri
+
+  ProgressRepositoryUri:
+    Value: !GetAtt ProgressRepository.RepositoryUri
+
+  SpeechWorkerRepositoryUri:
+    Value: !GetAtt SpeechWorkerRepository.RepositoryUri
+
+  PronunciadaRepositoryUri:
+    Value: !GetAtt PronunciadaRepository.RepositoryUri
+
+  MigrationRepositoryUri:
+    Value: !GetAtt MigrationRepository.RepositoryUri

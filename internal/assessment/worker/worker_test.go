@@ -191,8 +191,8 @@ func TestProcessNextReadsAudioAndCompletesAssessment(t *testing.T) {
 		t.Error("expected repository Complete to be called")
 	}
 
-	if !repo.retryCalled {
-		t.Error("expected repository Retry to be called")
+	if repo.retryCalled {
+		t.Error("repository Retry must not be called for successful processing")
 	}
 
 	if repo.completedResult.RecognizedText != expectedResult.RecognizedText {

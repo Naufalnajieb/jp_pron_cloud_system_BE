@@ -1,0 +1,5 @@
+ALTER TABLE speech_assessments
+DROP CONSTRAINT IF EXISTS speech_assessments_practice_session_id_fkey;
+
+ALTER TABLE speech_assessments
+DROP CONSTRAINT IF EXISTS speech_assessments_exercise_id_fkey;

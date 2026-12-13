@@ -62,32 +62,46 @@ func run() error {
         return fmt.Errorf("create migration table: %w", err)
     }
 
-    migrationFiles, err := collectMigrationFiles()
+    files, err := collectMigrationFiles()
     if err != nil {
         return err
     }
 
-    for _, file := range migrationFiles {
+    for _, file := range files {
         if err := applyMigration(ctx, dbPool, file); err != nil {
             return err
         }
     }
 
-    slog.Info(
-        "database migrations completed",
-        "files", len(migrationFiles),
-    )
-
+    slog.Info("database migrations completed", "files", len(files))
     return nil
 }
 
-// collectMigrationFiles mengumpulkan migration dan seed SQL dalam urutan stabil.
+// collectMigrationFiles mengurutkan migration berdasarkan dependency, lalu menjalankan seed.
 func collectMigrationFiles() ([]string, error) {
-    migrationFiles, err := filepath.Glob(
-        filepath.Join("db", "migrations", "*", "*.up.sql"),
-    )
-    if err != nil {
-        return nil, fmt.Errorf("find migration files: %w", err)
+    migrationOrder := []string{
+        "learning",
+        "practice",
+        "assessment",
+    }
+
+    files := make([]string, 0)
+
+    for _, serviceName := range migrationOrder {
+        pattern := filepath.Join(
+            "db",
+            "migrations",
+            serviceName,
+            "*.up.sql",
+        )
+
+        serviceFiles, err := filepath.Glob(pattern)
+        if err != nil {
+            return nil, fmt.Errorf("find %s migrations: %w", serviceName, err)
+        }
+
+        sort.Strings(serviceFiles)
+        files = append(files, serviceFiles...)
     }
 
     seedFiles, err := filepath.Glob(
@@ -97,13 +111,12 @@ func collectMigrationFiles() ([]string, error) {
         return nil, fmt.Errorf("find seed files: %w", err)
     }
 
-    files := append(migrationFiles, seedFiles...)
-    sort.Strings(files)
+    sort.Strings(seedFiles)
 
-    return files, nil
+    return append(files, seedFiles...), nil
 }
 
-// applyMigration menerapkan satu file SQL dalam transaksi.
+// applyMigration menjalankan satu file SQL dan mencatatnya secara transaksional.
 func applyMigration(
     ctx context.Context,
     dbPool *pgxpool.Pool,
@@ -144,13 +157,18 @@ func applyMigration(
         return fmt.Errorf("read migration %s: %w", migrationKey, err)
     }
 
-    // Menjalankan file SQL yang dapat berisi beberapa statement.
-    _, err = tx.Conn().PgConn().Exec(
+    results, err := tx.Conn().PgConn().Exec(
         ctx,
         string(sqlContent),
     ).ReadAll()
     if err != nil {
         return fmt.Errorf("execute migration %s: %w", migrationKey, err)
+    }
+
+    for _, result := range results {
+        if result.Err != nil {
+            return fmt.Errorf("execute migration %s: %w", migrationKey, result.Err)
+        }
     }
 
     _, err = tx.Exec(
@@ -167,6 +185,5 @@ func applyMigration(
     }
 
     slog.Info("migration applied", "migration", migrationKey)
-
     return nil
 }

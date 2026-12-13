@@ -1,0 +1,21 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+    encode zstd gzip
+
+    @learning path /api/v1/exercises /api/v1/exercises/*
+    reverse_proxy @learning learning-service:8081
+
+    @practice path /api/v1/sessions /api/v1/sessions/*
+    reverse_proxy @practice practice-service:8082
+
+    @assessment path /api/v1/assessments /api/v1/assessments/*
+    reverse_proxy @assessment assessment-service:8083
+
+    @progress path /api/v1/progress /api/v1/progress/*
+    reverse_proxy @progress progress-service:8084
+
+    respond /healthz 200
+}
