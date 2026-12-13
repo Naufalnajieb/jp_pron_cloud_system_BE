@@ -89,12 +89,21 @@ func run() error {
 		return err
 	}
 
-	// Menggunakan placeholder karena engine penilaian audio belum dipasang.
-	audioProcessor := processor.UnavailableProcessor{}
+	// Membaca alamat Learning Service dan Pronunciada dari environment.
+	learningServiceURL := strings.TrimSpace(os.Getenv("LEARNING_SERVICE_URL"))
+	pronunciadaURL := strings.TrimSpace(os.Getenv("PRONUNCIADA_URL"))
 
-	slog.Warn(
-		"speech processor is not configured; queued assessments will be marked failed",
+	// Membuat processor yang menghubungkan audio dengan engine Pronunciada.
+	audioProcessor, err := processor.NewPronunciadaProcessor(
+		learningServiceURL,
+		pronunciadaURL,
+		nil,
 	)
+	if err != nil {
+		return err
+	}
+
+	slog.Info("Pronunciada processor initialized")
 
 	// Membuat worker dengan interval pemeriksaan antrean.
 	assessmentWorker := worker.NewAssessmentWorker(

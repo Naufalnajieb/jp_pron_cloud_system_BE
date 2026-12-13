@@ -2,9 +2,9 @@ package postgres
 
 import (
 	"context"
-    "fmt"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/assessment/model"
 	"github.com/jackc/pgx/v5"
@@ -198,7 +198,7 @@ func (r *AssessmentRepository) Complete(
         UPDATE speech_assessments
         SET
             status = 'completed',
-            recognized_text = $2,
+            recognized_text = NULLIF($2::text, ''),
             pronunciation_score = $3,
             feedback = $4::jsonb,
             processing_error = NULL,

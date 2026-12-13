@@ -3,6 +3,10 @@
 !.env.example
 /var/audio/
 
+.venv-speech/
+__pycache__/
+*.pyc
+
 *.log
 *.test
 
