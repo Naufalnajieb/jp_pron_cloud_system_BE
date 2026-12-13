@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -80,7 +79,7 @@ func run() error {
 	// Menentukan direktori penyimpanan audio lokal.
 	audioStorageDir := strings.TrimSpace(os.Getenv("AUDIO_STORAGE_LOCAL_DIR"))
 	if audioStorageDir == "" {
-		audioStorageDir = filepath.Join("var", "audio")
+		audioStorageDir = "var"
 	}
 	// Membuat local audio storage untuk development.
 	audioStorage, err := storage.NewLocalAudioStorage(audioStorageDir)

@@ -17,6 +17,7 @@ import (
 	assessmentpostgres "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/assessment/repository/postgres"
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/assessment/worker"
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/config"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/storage"
 )
 
 // main menjalankan Speech Worker.
@@ -76,6 +77,17 @@ func run() error {
 
 	// Membuat repository untuk mengambil dan memperbarui assessment.
 	assessmentRepo := assessmentpostgres.NewAssessmentRepository(dbPool)
+	// Menentukan direktori penyimpanan audio lokal.
+	audioStorageDir := strings.TrimSpace(os.Getenv("AUDIO_STORAGE_LOCAL_DIR"))
+	if audioStorageDir == "" {
+		audioStorageDir = "var"
+	}
+
+	// Membuat local audio storage untuk membaca rekaman pengguna.
+	audioStorage, err := storage.NewLocalAudioStorage(audioStorageDir)
+	if err != nil {
+		return err
+	}
 
 	// Menggunakan placeholder karena engine penilaian audio belum dipasang.
 	audioProcessor := processor.UnavailableProcessor{}
@@ -87,6 +99,7 @@ func run() error {
 	// Membuat worker dengan interval pemeriksaan antrean.
 	assessmentWorker := worker.NewAssessmentWorker(
 		assessmentRepo,
+		audioStorage,
 		audioProcessor,
 		pollInterval,
 		slog.Default(),
