@@ -1,0 +1,95 @@
+INSERT INTO lessons (
+    id,
+    title,
+    jlpt_level,
+    topic,
+    description
+)
+VALUES (
+    '00000000-0000-4000-8000-000000000001',
+    'Japanese Basic Sentences',
+    'N5',
+    'daily-conversation',
+    'Kalimat dasar bahasa Jepang untuk pemula'
+)
+ON CONFLICT (id) DO NOTHING;
+
+
+INSERT INTO exercises (
+    id,
+    lesson_id,
+    sentence_ja,
+    reading_kana,
+    romaji
+)
+VALUES
+(
+    '10000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000001',
+    '私は学生です。',
+    'わたしはがくせいです。',
+    'Watashi wa gakusei desu.'
+),
+(
+    '10000000-0000-4000-8000-000000000002',
+    '00000000-0000-4000-8000-000000000001',
+    'おはようございます。',
+    'おはようございます。',
+    'Ohayou gozaimasu.'
+),
+(
+    '10000000-0000-4000-8000-000000000003',
+    '00000000-0000-4000-8000-000000000001',
+    'ありがとうございます。',
+    'ありがとうございます。',
+    'Arigatou gozaimasu.'
+),
+(
+    '10000000-0000-4000-8000-000000000004',
+    '00000000-0000-4000-8000-000000000001',
+    '今日はいい天気ですね。',
+    'きょうはいいてんきですね。',
+    'Kyou wa ii tenki desu ne.'
+),
+(
+    '10000000-0000-4000-8000-000000000005',
+    '00000000-0000-4000-8000-000000000001',
+    '日本語を勉強しています。',
+    'にほんごをべんきょうしています。',
+    'Nihongo o benkyou shiteimasu.'
+)
+ON CONFLICT (id) DO NOTHING;
+
+
+INSERT INTO exercise_translations (
+    exercise_id,
+    language_code,
+    translation_text
+)
+VALUES
+(
+    '10000000-0000-4000-8000-000000000001',
+    'id',
+    'Saya adalah pelajar.'
+),
+(
+    '10000000-0000-4000-8000-000000000002',
+    'id',
+    'Selamat pagi.'
+),
+(
+    '10000000-0000-4000-8000-000000000003',
+    'id',
+    'Terima kasih banyak.'
+),
+(
+    '10000000-0000-4000-8000-000000000004',
+    'id',
+    'Hari ini cuacanya bagus, ya.'
+),
+(
+    '10000000-0000-4000-8000-000000000005',
+    'id',
+    'Saya sedang belajar bahasa Jepang.'
+)
+ON CONFLICT (exercise_id, language_code) DO NOTHING;

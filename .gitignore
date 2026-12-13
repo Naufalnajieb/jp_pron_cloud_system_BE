@@ -1,1 +1,12 @@
 .env
+.env.*
+
+*.log
+*.test
+
+bin/
+dist/
+coverage.out
+
+.vscode/
+.DS_Stor
