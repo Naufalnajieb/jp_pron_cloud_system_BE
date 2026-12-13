@@ -77,14 +77,8 @@ func run() error {
 
 	// Membuat repository untuk mengambil dan memperbarui assessment.
 	assessmentRepo := assessmentpostgres.NewAssessmentRepository(dbPool)
-	// Menentukan direktori penyimpanan audio lokal.
-	audioStorageDir := strings.TrimSpace(os.Getenv("AUDIO_STORAGE_LOCAL_DIR"))
-	if audioStorageDir == "" {
-		audioStorageDir = "var"
-	}
-
-	// Membuat local audio storage untuk membaca rekaman pengguna.
-	audioStorage, err := storage.NewLocalAudioStorage(audioStorageDir)
+	// Membuat audio storage sesuai konfigurasi environment.
+	audioStorage, err := storage.NewAudioStorageFromEnv(rootCtx)
 	if err != nil {
 		return err
 	}

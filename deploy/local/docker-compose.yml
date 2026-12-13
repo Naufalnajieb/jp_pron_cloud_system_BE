@@ -1,3 +1,5 @@
+name: jp-pron-cloud-local
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -14,8 +16,6 @@ services:
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ../../db/migrations/learning/000001_create_learning_schema.up.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
-      - ../../db/seeds/learning/001_seed_exercises.sql:/docker-entrypoint-initdb.d/002_seed.sql:ro
 
     healthcheck:
       test:
@@ -25,5 +25,202 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    image: jp-pron-migrate:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.go
+      args:
+        APP_PATH: ./cmd/migrate
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    restart: "no"
+
+  learning-service:
+    image: jp-pron-learning-service:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.go
+      args:
+        APP_PATH: ./cmd/learning-service
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      HTTP_ADDR: ":8081"
+
+    ports:
+      - "127.0.0.1:8081:8081"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O - http://127.0.0.1:8081/healthz >/dev/null || exit 1
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  practice-service:
+    image: jp-pron-practice-service:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.go
+      args:
+        APP_PATH: ./cmd/practice-service
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      PRACTICE_HTTP_ADDR: ":8082"
+
+    ports:
+      - "127.0.0.1:8082:8082"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O - http://127.0.0.1:8082/healthz >/dev/null || exit 1
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  assessment-service:
+    image: jp-pron-assessment-service:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.go
+      args:
+        APP_PATH: ./cmd/assessment-service
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      ASSESSMENT_HTTP_ADDR: ":8083"
+      AUDIO_STORAGE_DRIVER: local
+      AUDIO_STORAGE_LOCAL_DIR: /app/var
+
+    ports:
+      - "127.0.0.1:8083:8083"
+
+    volumes:
+      - audio_data:/app/var
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O - http://127.0.0.1:8083/healthz >/dev/null || exit 1
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  progress-service:
+    image: jp-pron-progress-service:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.go
+      args:
+        APP_PATH: ./cmd/progress-service
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      PROGRESS_HTTP_ADDR: ":8084"
+
+    ports:
+      - "127.0.0.1:8084:8084"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O - http://127.0.0.1:8084/healthz >/dev/null || exit 1
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+  pronunciada:
+    image: jp-pronunciada:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.pronunciada
+
+    volumes:
+      - pronunciada_cache:/home/app/.cache
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; s = socket.create_connection(('127.0.0.1', 8765), 2); s.close()"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+
+    restart: unless-stopped
+
+  speech-worker:
+    image: jp-pron-speech-worker:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.go
+      args:
+        APP_PATH: ./cmd/speech-worker
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      AUDIO_STORAGE_DRIVER: local
+      AUDIO_STORAGE_LOCAL_DIR: /app/var
+      LEARNING_SERVICE_URL: http://learning-service:8081
+      PRONUNCIADA_URL: http://127.0.0.1:8765
+      SPEECH_WORKER_POLL_INTERVAL: 2s
+
+    volumes:
+      - audio_data:/app/var:ro
+
+    network_mode: "service:pronunciada"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      learning-service:
+        condition: service_healthy
+      pronunciada:
+        condition: service_healthy
+
+    restart: unless-stopped
+
 volumes:
   postgres_data:
+  pronunciada_cache:
+  audio_data:

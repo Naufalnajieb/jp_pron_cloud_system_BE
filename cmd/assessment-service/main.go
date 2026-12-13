@@ -76,11 +76,6 @@ func run() error {
 
 	// Membuat service yang menjalankan aturan bisnis penilaian.
 	assessmentService := service.NewAssessmentService(assessmentRepo)
-	// Menentukan direktori penyimpanan audio lokal.
-	audioStorageDir := strings.TrimSpace(os.Getenv("AUDIO_STORAGE_LOCAL_DIR"))
-	if audioStorageDir == "" {
-		audioStorageDir = "var"
-	}
 	// Membuat audio storage sesuai konfigurasi environment.
 	audioStorage, err := storage.NewAudioStorageFromEnv(rootCtx)
 	if err != nil {
