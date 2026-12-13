@@ -1,5 +1,5 @@
 -- Membuat tabel untuk menyimpan permintaan dan hasil penilaian pelafalan.
-CREATE TABLE speech_assessments (
+CREATE TABLE IF NOT EXISTS speech_assessments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     practice_session_id UUID NOT NULL,
     exercise_id UUID NOT NULL,
@@ -25,9 +25,9 @@ CREATE TABLE speech_assessments (
 );
 
 -- Mempercepat pencarian penilaian berdasarkan sesi latihan.
-CREATE INDEX idx_speech_assessments_session
+CREATE INDEX IF NOT EXISTS idx_speech_assessments_session
 ON speech_assessments (practice_session_id, created_at DESC);
 
 -- Mempercepat pengambilan pekerjaan berdasarkan status.
-CREATE INDEX idx_speech_assessments_status
+CREATE INDEX IF NOT EXISTS idx_speech_assessments_status
 ON speech_assessments (status, created_at);

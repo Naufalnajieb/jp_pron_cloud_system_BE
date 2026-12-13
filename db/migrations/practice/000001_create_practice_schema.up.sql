@@ -1,5 +1,5 @@
 -- Membuat tabel untuk menyimpan sesi latihan pengguna.
-CREATE TABLE practice_sessions (
+CREATE TABLE IF NOT EXISTS practice_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id TEXT,
     exercise_id UUID NOT NULL,
@@ -14,9 +14,9 @@ CREATE TABLE practice_sessions (
 );
 
 -- Mempercepat pengambilan riwayat sesi berdasarkan pengguna.
-CREATE INDEX idx_practice_sessions_user_created
+CREATE INDEX IF NOT EXISTS idx_practice_sessions_user_created
 ON practice_sessions (user_id, created_at DESC);
 
 -- Mempercepat pencarian sesi berdasarkan status.
-CREATE INDEX idx_practice_sessions_status
+CREATE INDEX IF NOT EXISTS idx_practice_sessions_status
 ON practice_sessions (status);

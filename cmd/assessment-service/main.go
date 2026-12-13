@@ -81,8 +81,8 @@ func run() error {
 	if audioStorageDir == "" {
 		audioStorageDir = "var"
 	}
-	// Membuat local audio storage untuk development.
-	audioStorage, err := storage.NewLocalAudioStorage(audioStorageDir)
+	// Membuat audio storage sesuai konfigurasi environment.
+	audioStorage, err := storage.NewAudioStorageFromEnv(rootCtx)
 	if err != nil {
 		return err
 	}

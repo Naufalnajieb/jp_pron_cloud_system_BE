@@ -292,15 +292,44 @@ func (r *AssessmentRepository) Fail(
 	return nil, model.ErrInvalidStatus
 }
 
-// ClaimNextQueued mengambil satu assessment antrean dan mengubah statusnya menjadi processing.
+// ClaimNextQueued mengambil antrean dan memulihkan pekerjaan yang tertinggal.
 func (r *AssessmentRepository) ClaimNextQueued(
-	ctx context.Context,
+    ctx context.Context,
 ) (*model.SpeechAssessment, error) {
-	const query = `
+    // Memulihkan pekerjaan yang terlalu lama berada dalam status processing.
+    const recoverQuery = `
+        UPDATE speech_assessments
+        SET
+            status = CASE
+                WHEN attempt_count >= 3 THEN 'failed'
+                ELSE 'queued'
+            END,
+            processing_error = COALESCE(
+                processing_error,
+                'worker processing lease expired'
+            ),
+            next_attempt_at = NOW(),
+            processed_at = CASE
+                WHEN attempt_count >= 3 THEN NOW()
+                ELSE NULL
+            END,
+            updated_at = NOW()
+        WHERE status = 'processing'
+            AND updated_at < NOW() - INTERVAL '5 minutes'
+    `
+
+    if _, err := r.db.Exec(ctx, recoverQuery); err != nil {
+        return nil, fmt.Errorf("recover stale assessments: %w", err)
+    }
+
+    // Mengambil satu antrean yang sudah siap diproses.
+    const claimQuery = `
         WITH candidate AS (
             SELECT id
             FROM speech_assessments
             WHERE status = 'queued'
+                AND next_attempt_at <= NOW()
+                AND attempt_count < 3
             ORDER BY submitted_at ASC
             FOR UPDATE SKIP LOCKED
             LIMIT 1
@@ -308,6 +337,8 @@ func (r *AssessmentRepository) ClaimNextQueued(
         UPDATE speech_assessments AS assessment
         SET
             status = 'processing',
+            attempt_count = assessment.attempt_count + 1,
+            processing_error = NULL,
             updated_at = NOW()
         FROM candidate
         WHERE assessment.id = candidate.id
@@ -327,18 +358,74 @@ func (r *AssessmentRepository) ClaimNextQueued(
             assessment.updated_at
     `
 
-	assessment, err := scanAssessment(
-		r.db.QueryRow(ctx, query),
-	)
+    assessment, err := scanAssessment(
+        r.db.QueryRow(ctx, claimQuery),
+    )
 
-	if errors.Is(err, pgx.ErrNoRows) ||
-		errors.Is(err, model.ErrNotFound) {
-		return nil, nil
-	}
+    if errors.Is(err, pgx.ErrNoRows) {
+        return nil, nil
+    }
 
-	if err != nil {
-		return nil, fmt.Errorf("claim next queued assessment: %w", err)
-	}
+    if err != nil {
+        return nil, fmt.Errorf("claim next queued assessment: %w", err)
+    }
 
-	return assessment, nil
+    return assessment, nil
+}
+
+// Retry menjadwalkan ulang assessment yang gagal diproses.
+func (r *AssessmentRepository) Retry(
+    ctx context.Context,
+    id string,
+    message string,
+) (*model.SpeechAssessment, error) {
+    const query = `
+        UPDATE speech_assessments
+        SET
+            status = CASE
+                WHEN attempt_count >= 3 THEN 'failed'
+                ELSE 'queued'
+            END,
+            processing_error = $2,
+            next_attempt_at = CASE
+                WHEN attempt_count = 1 THEN NOW() + INTERVAL '5 seconds'
+                WHEN attempt_count = 2 THEN NOW() + INTERVAL '15 seconds'
+                ELSE NOW() + INTERVAL '30 seconds'
+            END,
+            processed_at = CASE
+                WHEN attempt_count >= 3 THEN NOW()
+                ELSE NULL
+            END,
+            updated_at = NOW()
+        WHERE id = $1
+            AND status = 'processing'
+        RETURNING
+            id,
+            practice_session_id,
+            exercise_id,
+            audio_key,
+            status,
+            recognized_text,
+            pronunciation_score,
+            feedback,
+            processing_error,
+            submitted_at,
+            processed_at,
+            created_at,
+            updated_at
+    `
+
+    assessment, err := scanAssessment(
+        r.db.QueryRow(ctx, query, id, message),
+    )
+    if !errors.Is(err, pgx.ErrNoRows) {
+        return assessment, err
+    }
+
+    _, lookupErr := r.GetByID(ctx, id)
+    if lookupErr != nil {
+        return nil, lookupErr
+    }
+
+    return nil, model.ErrInvalidStatus
 }

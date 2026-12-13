@@ -19,6 +19,7 @@ type fakeAssessmentRepository struct {
 	failCalled      bool
 	completedResult model.AssessmentResult
 	failureMessage  string
+	retryCalled bool
 }
 
 // ClaimNextQueued menyediakan satu assessment untuk pengujian worker.
@@ -190,8 +191,8 @@ func TestProcessNextReadsAudioAndCompletesAssessment(t *testing.T) {
 		t.Error("expected repository Complete to be called")
 	}
 
-	if repo.failCalled {
-		t.Error("repository Fail should not be called")
+	if !repo.retryCalled {
+		t.Error("expected repository Retry to be called")
 	}
 
 	if repo.completedResult.RecognizedText != expectedResult.RecognizedText {
@@ -232,8 +233,8 @@ func TestProcessNextMarksAssessmentFailedWhenAudioCannotBeOpened(t *testing.T) {
 		t.Fatal("expected assessment to be processed")
 	}
 
-	if !repo.failCalled {
-		t.Error("expected repository Fail to be called")
+	if !repo.retryCalled {
+		t.Error("expected repository Retry to be called")
 	}
 
 	if audioProcessor.called {
@@ -280,8 +281,8 @@ func TestProcessNextMarksAssessmentFailed(t *testing.T) {
 		t.Fatal("expected assessment to be processed")
 	}
 
-	if !repo.failCalled {
-		t.Error("expected repository Fail to be called")
+	if !repo.retryCalled {
+		t.Error("expected repository Retry to be called")
 	}
 
 	if repo.completeCalled {
@@ -323,4 +324,19 @@ func TestProcessNextReturnsFalseWhenQueueIsEmpty(t *testing.T) {
 	if audioProcessor.called {
 		t.Error("processor should not be called")
 	}
+}
+
+// Retry merekam pemanggilan retry pada fake repository.
+func (f *fakeAssessmentRepository) Retry(
+    _ context.Context,
+    id string,
+    message string,
+) (*model.SpeechAssessment, error) {
+    f.retryCalled = true
+    f.failureMessage = message
+
+    return &model.SpeechAssessment{
+        ID: id,
+        Status: model.StatusQueued,
+    }, nil
 }
