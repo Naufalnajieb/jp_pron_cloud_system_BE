@@ -413,3 +413,10 @@ func TestFailRejectsEmptyMessage(t *testing.T) {
 		t.Error("repository Fail should not be called")
 	}
 }
+
+// ClaimNextQueued merupakan implementasi mock untuk mengambil assessment antrean.
+func (f *fakeAssessmentRepository) ClaimNextQueued(
+    _ context.Context,
+) (*model.SpeechAssessment, error) {
+    return nil, nil
+}
