@@ -1,14 +1,14 @@
 AWSTemplateFormatVersion: "2010-09-09"
 
-Description: >
+Description: >-
   Core AWS infrastructure for Japanese Pronunciation Cloud System.
-  Creates private audio storage, Cognito authentication, ECR repositories,
-  CloudWatch log groups, and an EC2 instance role.
+  Creates S3 audio storage, Cognito authentication, ECR repositories,
+  CloudWatch log groups, backend security group and IAM instance profile.
 
 Parameters:
   VpcId:
     Type: AWS::EC2::VPC::Id
-    Description: VPC where the backend EC2 instance will run.
+    Description: Existing VPC for the backend infrastructure.
 
 Resources:
   AudioBucket:
@@ -16,8 +16,6 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      BucketName: !Sub "jp-pron-audio-${AWS::AccountId}-${AWS::Region}"
-
       OwnershipControls:
         Rules:
           - ObjectOwnership: BucketOwnerEnforced
@@ -56,24 +54,19 @@ Resources:
               - !Sub "${AudioBucket.Arn}/*"
             Condition:
               Bool:
-                aws:SecureTransport: false
+                aws:SecureTransport: "false"
 
   CognitoUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
       UserPoolName: jp-pron-users
-
       UsernameAttributes:
         - email
-
       AutoVerifiedAttributes:
         - email
-
       MfaConfiguration: "OFF"
-
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: false
-
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -82,12 +75,10 @@ Resources:
           RequireNumbers: true
           RequireSymbols: false
           TemporaryPasswordValidityDays: 7
-
       AccountRecoverySetting:
         RecoveryMechanisms:
           - Name: verified_email
             Priority: 1
-
       Schema:
         - Name: email
           AttributeDataType: String
@@ -102,15 +93,12 @@ Resources:
       GenerateSecret: false
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
-
       ExplicitAuthFlows:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
-
       AccessTokenValidity: 60
       IdTokenValidity: 60
       RefreshTokenValidity: 30
-
       TokenValidityUnits:
         AccessToken: minutes
         IdToken: minutes
@@ -223,9 +211,8 @@ Resources:
   BackendSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Public HTTP and HTTPS access for the backend reverse proxy.
+      GroupDescription: Public HTTP and HTTPS access for backend reverse proxy.
       VpcId: !Ref VpcId
-
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
@@ -245,7 +232,6 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: jp-pron-backend-ec2-role
-
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -346,37 +332,49 @@ Resources:
 
 Outputs:
   AudioBucketName:
+    Description: Private audio storage bucket name.
     Value: !Ref AudioBucket
 
   CognitoUserPoolId:
+    Description: Cognito User Pool ID.
     Value: !Ref CognitoUserPool
 
   CognitoAppClientId:
+    Description: Cognito public application client ID.
     Value: !Ref CognitoAppClient
 
   BackendSecurityGroupId:
+    Description: Backend EC2 security group ID.
     Value: !Ref BackendSecurityGroup
 
   BackendInstanceProfileName:
+    Description: Backend EC2 instance profile name.
     Value: !Ref BackendInstanceProfile
 
   LearningRepositoryUri:
+    Description: Learning Service ECR repository URI.
     Value: !GetAtt LearningRepository.RepositoryUri
 
   PracticeRepositoryUri:
+    Description: Practice Service ECR repository URI.
     Value: !GetAtt PracticeRepository.RepositoryUri
 
   AssessmentRepositoryUri:
+    Description: Assessment Service ECR repository URI.
     Value: !GetAtt AssessmentRepository.RepositoryUri
 
   ProgressRepositoryUri:
+    Description: Progress Service ECR repository URI.
     Value: !GetAtt ProgressRepository.RepositoryUri
 
   SpeechWorkerRepositoryUri:
+    Description: Speech Worker ECR repository URI.
     Value: !GetAtt SpeechWorkerRepository.RepositoryUri
 
   PronunciadaRepositoryUri:
+    Description: Pronunciada ECR repository URI.
     Value: !GetAtt PronunciadaRepository.RepositoryUri
 
   MigrationRepositoryUri:
+    Description: Migration ECR repository URI.
     Value: !GetAtt MigrationRepository.RepositoryUri

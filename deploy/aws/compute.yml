@@ -1,26 +1,29 @@
 AWSTemplateFormatVersion: "2010-09-09"
 
-Description: >
+Description: >-
   EC2 compute host for Japanese Pronunciation Cloud System.
+  Uses Amazon Linux 2023, Docker, Docker Compose and Systems Manager.
 
 Parameters:
   SubnetId:
     Type: AWS::EC2::Subnet::Id
-    Description: Public subnet with a route to an Internet Gateway.
+    Description: Public subnet connected to an Internet Gateway.
 
   BackendSecurityGroupId:
     Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group created by jp-pron-core.
 
   BackendInstanceProfileName:
     Type: String
     Default: jp-pron-backend-instance-profile
+    Description: EC2 instance profile created by jp-pron-core.
 
   InstanceType:
     Type: String
-    Default: t3.medium
+    Default: m7i-flex.large
     AllowedValues:
-      - t3.medium
-      - t3.large
+      - m7i-flex.large
+    Description: Free Tier eligible instance for accounts with the new Free Tier plan.
 
   LatestAmazonLinuxAMI:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
@@ -40,9 +43,6 @@ Resources:
 
       EbsOptimized: true
 
-      CreditSpecification:
-        CPUCredits: standard
-
       MetadataOptions:
         HttpEndpoint: enabled
         HttpTokens: required
@@ -61,39 +61,56 @@ Resources:
         - Key: Name
           Value: jp-pron-backend-host
 
+        - Key: Project
+          Value: jp-pron-cloud-system
+
+        - Key: Environment
+          Value: production
+
       UserData:
-        Fn::Base64: !Sub |
+        Fn::Base64: |
           #!/bin/bash
           set -Eeuo pipefail
 
+          exec > >(tee -a /var/log/jp-pron-bootstrap.log) 2>&1
+
+          echo "Bootstrap started: $(date -Is)"
+
           dnf update -y
-          dnf install -y docker unzip curl
+          dnf install -y docker git unzip curl
 
           systemctl enable --now docker
+          systemctl enable --now amazon-ssm-agent
 
           usermod -aG docker ec2-user
 
-          # Install AWS CLI v2.
           curl -fsSL \
             "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" \
             -o /tmp/awscliv2.zip
 
-          unzip -q /tmp/awscliv2.zip -d /tmp
+          unzip -q -o /tmp/awscliv2.zip -d /tmp
           /tmp/aws/install
 
-          # Install Docker Compose plugin.
+          rm -rf /tmp/aws /tmp/awscliv2.zip
+
           mkdir -p /usr/local/lib/docker/cli-plugins
 
           curl -fsSL \
             "https://github.com/docker/compose/releases/download/v2.39.4/docker-compose-linux-x86_64" \
             -o /usr/local/lib/docker/cli-plugins/docker-compose
 
-          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+          chmod 0755 /usr/local/lib/docker/cli-plugins/docker-compose
 
           mkdir -p /opt/jp-pron
+          mkdir -p /opt/jp-pron/deploy/aws
+
           chown -R ec2-user:ec2-user /opt/jp-pron
 
-          echo "Japanese Pronunciation backend host initialized."
+          aws --version
+          docker --version
+          docker compose version
+
+          echo "Bootstrap completed: $(date -Is)"
 
   BackendElasticIP:
     Type: AWS::EC2::EIP
@@ -103,6 +120,9 @@ Resources:
         - Key: Name
           Value: jp-pron-backend-ip
 
+        - Key: Project
+          Value: jp-pron-cloud-system
+
   BackendElasticIPAssociation:
     Type: AWS::EC2::EIPAssociation
     Properties:
@@ -111,10 +131,25 @@ Resources:
 
 Outputs:
   BackendInstanceId:
+    Description: EC2 instance ID.
     Value: !Ref BackendInstance
 
+  BackendInstanceType:
+    Description: Selected EC2 instance type.
+    Value: !Ref InstanceType
+
   BackendPublicIp:
+    Description: Backend Elastic IP.
     Value: !Ref BackendElasticIP
 
   BackendPublicDns:
+    Description: Public DNS of the backend instance.
     Value: !GetAtt BackendInstance.PublicDnsName
+
+  BackendPrivateIp:
+    Description: Private IP address of the backend.
+    Value: !GetAtt BackendInstance.PrivateIp
+
+  BackendElasticIpAllocationId:
+    Description: Elastic IP allocation ID.
+    Value: !GetAtt BackendElasticIP.AllocationId
