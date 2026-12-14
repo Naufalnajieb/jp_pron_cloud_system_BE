@@ -139,6 +139,58 @@ components:
         feedback:
           type: object
           nullable: true
+          description: >
+            Feedback terstandar. Scores menggunakan skala 0-100.
+            Engine response menyimpan respons asli Pronunciada;
+            skor kata dan bunyi di dalamnya menggunakan skala 0-1.
+          properties:
+            provider:
+              type: string
+              example: pronunciada
+            score_scale:
+              type: string
+              example: "0-100"
+            engine_detail_score_scale:
+              type: string
+              example: "0-1"
+            score_interpretation:
+              type: string
+              description: Skor merupakan estimasi penerimaan penilai manusia, bukan persentase fonem yang benar.
+            scores:
+              type: object
+              properties:
+                total:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                accuracy:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                fluency:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                prosodic:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                completeness:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+              additionalProperties: false
+            limitations:
+              type: array
+              items:
+                type: string
+            audio_warnings:
+              type: array
+              nullable: true
+              items: {}
+            engine_response:
+              type: object
+              additionalProperties: true
           additionalProperties: true
         submitted_at:
           type: string

@@ -5,7 +5,6 @@ WORKDIR /src
 RUN apk add --no-cache ca-certificates
 
 COPY go.mod go.sum ./
-
 RUN go mod download
 
 COPY . .
@@ -22,13 +21,17 @@ FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata && \
     addgroup -S app && \
     adduser -S -G app app && \
-    mkdir -p /app/var && \
+    mkdir -p /app/db && \
     chown -R app:app /app
 
 WORKDIR /app
 
 COPY --from=builder /out/app /usr/local/bin/app
-COPY --chown=app:app db /app/db
+
+# Image hanya membutuhkan migration dan SQL seed.
+# Dataset serta file review tidak dibawa ke runtime.
+COPY --from=builder --chown=app:app /src/db/migrations /app/db/migrations
+COPY --from=builder --chown=app:app /src/db/seeds /app/db/seeds
 
 ENV TZ=Asia/Jakarta
 

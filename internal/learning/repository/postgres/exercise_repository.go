@@ -6,19 +6,20 @@ import (
     "fmt"
 
     "github.com/jackc/pgx/v5"
+    "github.com/jackc/pgx/v5/pgtype"
     "github.com/jackc/pgx/v5/pgxpool"
 
     "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/model"
-	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/repository"
+    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/repository"
 )
 
+// ExerciseRepository mengakses materi latihan melalui PostgreSQL.
 type ExerciseRepository struct {
     db *pgxpool.Pool
 }
 
-func NewExerciseRepository(
-    db *pgxpool.Pool,
-) *ExerciseRepository {
+// NewExerciseRepository membuat repository materi latihan.
+func NewExerciseRepository(db *pgxpool.Pool) *ExerciseRepository {
     return &ExerciseRepository{
         db: db,
     }
@@ -35,20 +36,51 @@ const exerciseSelectQuery = `
         e.sentence_ja,
         e.reading_kana,
         e.romaji,
-        COALESCE(t.translation_text, ''),
+        t.translation_text,
         l.jlpt_level,
         l.topic,
-        COALESCE(e.reference_audio_key, '')
+        COALESCE(e.reference_audio_key, ''),
+        COALESCE(e.source_provider, ''),
+        e.source_sentence_id,
+        COALESCE(e.source_author, ''),
+        COALESCE(e.source_license, ''),
+        COALESCE(e.source_url, ''),
+        COALESCE(e.reading_source, 'manual'),
+        COALESCE(e.reading_author, ''),
+        e.reading_reviewed,
+        COALESCE(t.source_provider, ''),
+        t.source_sentence_id,
+        COALESCE(t.source_author, ''),
+        COALESCE(t.source_license, ''),
+        COALESCE(t.source_url, ''),
+        t.is_direct
     FROM exercises e
     JOIN lessons l
         ON l.id = e.lesson_id
-    LEFT JOIN exercise_translations t
+    JOIN exercise_translations t
         ON t.exercise_id = e.id
         AND t.language_code = 'id'
+        AND t.is_direct = TRUE
+        AND t.is_reviewed = TRUE
+        AND e.content_reviewed = TRUE
 `
 
+// scanExercise mengubah satu baris hasil query menjadi model Exercise.
 func scanExercise(row rowScanner) (model.Exercise, error) {
     var exercise model.Exercise
+    var sourceSentenceID pgtype.Int8
+    var translationSentenceID pgtype.Int8
+
+    var sourceProvider string
+    var sourceAuthor string
+    var sourceLicense string
+    var sourceURL string
+
+    var translationProvider string
+    var translationAuthor string
+    var translationLicense string
+    var translationURL string
+    var translationIsDirect bool
 
     err := row.Scan(
         &exercise.ID,
@@ -60,6 +92,20 @@ func scanExercise(row rowScanner) (model.Exercise, error) {
         &exercise.JLPTLevel,
         &exercise.Topic,
         &exercise.ReferenceKey,
+        &sourceProvider,
+        &sourceSentenceID,
+        &sourceAuthor,
+        &sourceLicense,
+        &sourceURL,
+        &exercise.ReadingSource,
+        &exercise.ReadingAuthor,
+        &exercise.ReadingReviewed,
+        &translationProvider,
+        &translationSentenceID,
+        &translationAuthor,
+        &translationLicense,
+        &translationURL,
+        &translationIsDirect,
     )
 
     if errors.Is(err, pgx.ErrNoRows) {
@@ -67,36 +113,61 @@ func scanExercise(row rowScanner) (model.Exercise, error) {
     }
 
     if err != nil {
-        return model.Exercise{}, fmt.Errorf(
-            "scan exercise: %w", err,
-        )
+        return model.Exercise{}, fmt.Errorf("scan exercise: %w", err)
+    }
+
+    if sourceProvider != "" {
+        exercise.Source = &model.ContentSource{
+            Provider: sourceProvider,
+            Author: sourceAuthor,
+            License: sourceLicense,
+            URL: sourceURL,
+        }
+
+        if sourceSentenceID.Valid {
+            sentenceID := sourceSentenceID.Int64
+            exercise.Source.SentenceID = &sentenceID
+        }
+    }
+
+    if translationProvider != "" {
+        exercise.TranslationSource = &model.ContentSource{
+            Provider: translationProvider,
+            Author: translationAuthor,
+            License: translationLicense,
+            URL: translationURL,
+            IsDirect: translationIsDirect,
+        }
+
+        if translationSentenceID.Valid {
+            sentenceID := translationSentenceID.Int64
+            exercise.TranslationSource.SentenceID = &sentenceID
+        }
     }
 
     return exercise, nil
 }
 
+// List mengambil materi aktif yang kana dan terjemahannya telah ditinjau.
 func (r *ExerciseRepository) List(
     ctx context.Context,
     filter model.ExerciseFilter,
 ) ([]model.Exercise, error) {
-
-    query := exerciseSelectQuery +
-        " WHERE e.is_active = TRUE"
+    query := exerciseSelectQuery + `
+        WHERE e.is_active = TRUE
+        AND e.reading_reviewed = TRUE
+    `
 
     args := make([]any, 0, 4)
 
     if filter.Level != "" {
         args = append(args, filter.Level)
-        query += fmt.Sprintf(
-            " AND l.jlpt_level = $%d", len(args),
-        )
+        query += fmt.Sprintf(" AND l.jlpt_level = $%d", len(args))
     }
 
     if filter.Topic != "" {
         args = append(args, filter.Topic)
-        query += fmt.Sprintf(
-            " AND l.topic = $%d", len(args),
-        )
+        query += fmt.Sprintf(" AND l.topic = $%d", len(args))
     }
 
     args = append(args, filter.Limit)
@@ -115,7 +186,6 @@ func (r *ExerciseRepository) List(
     if err != nil {
         return nil, fmt.Errorf("list exercises: %w", err)
     }
-
     defer rows.Close()
 
     exercises := make([]model.Exercise, 0)
@@ -136,14 +206,15 @@ func (r *ExerciseRepository) List(
     return exercises, nil
 }
 
+// GetByID mengambil satu materi berdasarkan ID.
 func (r *ExerciseRepository) GetByID(
     ctx context.Context,
     id string,
 ) (model.Exercise, error) {
-
     query := exerciseSelectQuery + `
         WHERE e.id::text = $1
         AND e.is_active = TRUE
+        AND e.reading_reviewed = TRUE
         LIMIT 1
     `
 
@@ -155,14 +226,15 @@ func (r *ExerciseRepository) GetByID(
     return exercise, nil
 }
 
+// GetRandom mengambil satu materi latihan secara acak.
 func (r *ExerciseRepository) GetRandom(
     ctx context.Context,
     level string,
     topic string,
 ) (model.Exercise, error) {
-
     query := exerciseSelectQuery + `
         WHERE e.is_active = TRUE
+        AND e.reading_reviewed = TRUE
     `
 
     args := make([]any, 0, 2)
@@ -182,7 +254,6 @@ func (r *ExerciseRepository) GetRandom(
     exercise, err := scanExercise(
         r.db.QueryRow(ctx, query, args...),
     )
-
     if err != nil {
         return model.Exercise{}, fmt.Errorf("get random exercise: %w", err)
     }

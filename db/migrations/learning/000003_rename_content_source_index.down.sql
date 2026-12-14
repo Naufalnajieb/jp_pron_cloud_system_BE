@@ -1,0 +1,2 @@
+ALTER INDEX IF EXISTS idx_exercises_content_source
+RENAME TO idx_exercises_tatoeba_source;

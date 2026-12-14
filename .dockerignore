@@ -16,3 +16,5 @@ var/audio
 *.ogg
 *.wav
 *.mp3
+db/imports/source
+db/imports/*.tsv
