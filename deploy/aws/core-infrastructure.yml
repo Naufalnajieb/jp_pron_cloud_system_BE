@@ -69,7 +69,7 @@ Resources:
       AutoVerifiedAttributes:
         - email
 
-      MfaConfiguration: OFF
+      MfaConfiguration: "OFF"
 
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: false
