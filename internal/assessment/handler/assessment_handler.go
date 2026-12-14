@@ -1,252 +1,304 @@
 package handler
 
 import (
-    "context"
-    "encoding/json"
-    "errors"
-    "mime"
-    "net/http"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
 
-    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/assessment/model"
-    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/auth"
-    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/storage"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/assessment/model"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/assessment/service"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/auth"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/storage"
 )
 
-// AssessmentUseCase mendefinisikan operasi service yang dibutuhkan handler.
-type AssessmentUseCase interface {
-    Create(
-        ctx context.Context,
-        input model.CreateAssessmentInput,
-    ) (*model.SpeechAssessment, error)
-
-    GetByID(
-        ctx context.Context,
-        id string,
-    ) (*model.SpeechAssessment, error)
-
-    ValidatePracticeSession(
-        ctx context.Context,
-        sessionID string,
-        exerciseID string,
-        userID string,
-    ) (bool, error)
-}
-
-// AssessmentHandler menangani HTTP request untuk penilaian pelafalan.
+// AssessmentHandler menangani upload audio dan hasil penilaian.
 type AssessmentHandler struct {
-    service AssessmentUseCase
-    audioStorage storage.AudioStorage
+	service      *service.AssessmentService
+	audioStorage storage.AudioStorage
 }
 
-// NewAssessmentHandler membuat handler dengan service dan storage yang digunakan.
+// NewAssessmentHandler membuat handler assessment.
 func NewAssessmentHandler(
-    assessmentService AssessmentUseCase,
-    audioStorage storage.AudioStorage,
+	svc *service.AssessmentService,
+	audioStorage storage.AudioStorage,
 ) *AssessmentHandler {
-    return &AssessmentHandler{
-        service: assessmentService,
-        audioStorage: audioStorage,
-    }
+	return &AssessmentHandler{
+		service:      svc,
+		audioStorage: audioStorage,
+	}
 }
 
-// writeJSON mengirimkan HTTP response dalam format JSON.
-func writeJSON(w http.ResponseWriter, statusCode int, data any) {
-    w.Header().Set("Content-Type", "application/json")
-    w.WriteHeader(statusCode)
-
-    _ = json.NewEncoder(w).Encode(data)
+// writeJSON mengirim respons JSON.
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
-// writeError mengirimkan response error yang konsisten.
-func writeError(w http.ResponseWriter, statusCode int, message string) {
-    writeJSON(w, statusCode, map[string]string{
-        "error": message,
-    })
+// writeError mengirim error dalam format konsisten.
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]any{
+		"error": map[string]string{
+			"message": message,
+		},
+	})
 }
 
-// handleServiceError menerjemahkan error service menjadi HTTP status.
-func handleServiceError(w http.ResponseWriter, err error) {
-    switch {
-    case errors.Is(err, model.ErrInvalidInput):
-        writeError(w, http.StatusBadRequest, "invalid request input")
+// resolveUserID mengutamakan identitas Cognito.
+// Parameter form hanya digunakan saat pengembangan lokal.
+func resolveUserID(r *http.Request, developmentUserID string) string {
+	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+		return strings.TrimSpace(principal.Subject)
+	}
 
-    case errors.Is(err, model.ErrNotFound):
-        writeError(w, http.StatusNotFound, "speech assessment not found")
-
-    case errors.Is(err, model.ErrInvalidStatus):
-        writeError(w, http.StatusConflict, "speech assessment status conflict")
-
-    default:
-        writeError(w, http.StatusInternalServerError, "internal server error")
-    }
+	return strings.TrimSpace(developmentUserID)
 }
 
-// getAudioExtension memetakan MIME type audio ke ekstensi file yang didukung.
-func getAudioExtension(contentType string) (string, error) {
-    mediaType, _, err := mime.ParseMediaType(contentType)
-    if err != nil {
-        return "", err
-    }
+// UploadAudio menerima rekaman dan memasukkannya ke antrean assessment.
+func (h *AssessmentHandler) UploadAudio(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	r.Body = http.MaxBytesReader(
+		w,
+		r.Body,
+		storage.MaxAudioSize+(1<<20),
+	)
 
-    switch mediaType {
-    case "audio/webm", "video/webm":
-        return ".webm", nil
-    case "audio/wav", "audio/x-wav", "audio/wave":
-        return ".wav", nil
-    case "audio/mpeg":
-        return ".mp3", nil
-    case "audio/mp4":
-        return ".m4a", nil
-    case "audio/ogg", "application/ogg":
-        return ".ogg", nil
-    default:
-        return "", errors.New("unsupported audio content type")
-    }
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			writeError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				"Audio upload exceeds the maximum request size",
+			)
+			return
+		}
+
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"Invalid multipart request",
+		)
+		return
+	}
+
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	sessionID := strings.TrimSpace(r.FormValue("practice_session_id"))
+	exerciseID := strings.TrimSpace(r.FormValue("exercise_id"))
+	userID := resolveUserID(r, r.FormValue("user_id"))
+
+	if sessionID == "" || exerciseID == "" || userID == "" {
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"Practice session, exercise, and user identity are required",
+		)
+		return
+	}
+
+	validSession, err := h.service.ValidatePracticeSession(
+		r.Context(),
+		sessionID,
+		exerciseID,
+		userID,
+	)
+	if err != nil {
+		slog.Error(
+			"failed to validate practice session",
+			"error", err,
+			"session_id", sessionID,
+			"exercise_id", exerciseID,
+		)
+
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to validate practice session",
+		)
+		return
+	}
+
+	if !validSession {
+		writeError(
+			w,
+			http.StatusNotFound,
+			"Practice session not found or does not belong to user",
+		)
+		return
+	}
+
+	audioFile, audioHeader, err := r.FormFile("audio")
+	if err != nil {
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"Audio file is required",
+		)
+		return
+	}
+	defer audioFile.Close()
+
+	if audioHeader.Size > storage.MaxAudioSize {
+		writeError(
+			w,
+			http.StatusRequestEntityTooLarge,
+			"Audio file exceeds the 10 MB limit",
+		)
+		return
+	}
+
+	extension := strings.ToLower(
+		filepath.Ext(filepath.Base(audioHeader.Filename)),
+	)
+	if extension == "" {
+		writeError(
+			w,
+			http.StatusUnsupportedMediaType,
+			"Audio file extension is required",
+		)
+		return
+	}
+
+	audioKey, err := h.audioStorage.Save(
+		r.Context(),
+		audioFile,
+		extension,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, storage.ErrAudioTooLarge):
+			writeError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				"Audio file exceeds the 10 MB limit",
+			)
+
+		case errors.Is(err, storage.ErrInvalidExtension):
+			writeError(
+				w,
+				http.StatusUnsupportedMediaType,
+				"Audio format is not supported",
+			)
+
+		default:
+			slog.Error("failed to store uploaded audio", "error", err)
+			writeError(
+				w,
+				http.StatusInternalServerError,
+				"Failed to store uploaded audio",
+			)
+		}
+		return
+	}
+
+	assessment, err := h.service.Create(
+		r.Context(),
+		model.CreateAssessmentInput{
+			PracticeSessionID: sessionID,
+			ExerciseID:        exerciseID,
+			AudioKey:          audioKey,
+		},
+	)
+	if err != nil {
+		if deleteErr := h.audioStorage.Delete(r.Context(), audioKey); deleteErr != nil {
+			slog.Error(
+				"failed to delete orphaned audio",
+				"error", deleteErr,
+				"audio_key", audioKey,
+			)
+		}
+
+		slog.Error(
+			"failed to create assessment",
+			"error", err,
+			"session_id", sessionID,
+		)
+
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to create assessment",
+		)
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, assessment)
 }
 
-// validateSessionOwner memastikan assessment terkait sesi milik pengguna.
-func (h *AssessmentHandler) validateSessionOwner(
-    w http.ResponseWriter,
-    r *http.Request,
-    sessionID string,
-    exerciseID string,
-) bool {
-    principal, authenticated := auth.PrincipalFromContext(r.Context())
-    if !authenticated {
-        return true
-    }
+// GetByID mengambil status atau hasil assessment milik pengguna.
+func (h *AssessmentHandler) GetByID(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	assessmentID := r.PathValue("id")
 
-    valid, err := h.service.ValidatePracticeSession(
-        r.Context(),
-        sessionID,
-        exerciseID,
-        principal.Subject,
-    )
-    if err != nil {
-        handleServiceError(w, err)
-        return false
-    }
+	assessment, err := h.service.GetByID(
+		r.Context(),
+		assessmentID,
+	)
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "Assessment not found")
+			return
+		}
 
-    if !valid {
-        writeError(w, http.StatusNotFound, "practice session not found")
-        return false
-    }
+		slog.Error(
+			"failed to get assessment",
+			"error", err,
+			"assessment_id", assessmentID,
+		)
 
-    return true
-}
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to get assessment",
+		)
+		return
+	}
 
-// UploadAudio menerima rekaman audio dan membuat assessment baru.
-func (h *AssessmentHandler) UploadAudio(w http.ResponseWriter, r *http.Request) {
-    if h.audioStorage == nil {
-        writeError(w, http.StatusServiceUnavailable, "audio storage is unavailable")
-        return
-    }
+	userID := resolveUserID(r, r.URL.Query().Get("user_id"))
+	if userID == "" {
+		writeError(
+			w,
+			http.StatusUnauthorized,
+			"User authentication is required",
+		)
+		return
+	}
 
-    r.Body = http.MaxBytesReader(
-        w,
-        r.Body,
-        storage.MaxAudioSize+(1<<20),
-    )
+	validSession, err := h.service.ValidatePracticeSession(
+		r.Context(),
+		assessment.PracticeSessionID,
+		assessment.ExerciseID,
+		userID,
+	)
+	if err != nil {
+		slog.Error(
+			"failed to validate assessment ownership",
+			"error", err,
+			"assessment_id", assessmentID,
+		)
 
-    if err := r.ParseMultipartForm(1 << 20); err != nil {
-        var maxBytesError *http.MaxBytesError
-        if errors.As(err, &maxBytesError) {
-            writeError(w, http.StatusRequestEntityTooLarge, "audio file is too large")
-            return
-        }
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to validate assessment ownership",
+		)
+		return
+	}
 
-        writeError(w, http.StatusBadRequest, "invalid multipart request")
-        return
-    }
+	if !validSession {
+		writeError(w, http.StatusNotFound, "Assessment not found")
+		return
+	}
 
-    if r.MultipartForm != nil {
-        defer r.MultipartForm.RemoveAll()
-    }
-
-    audioFile, fileHeader, err := r.FormFile("audio")
-    if err != nil {
-        writeError(w, http.StatusBadRequest, "audio file is required")
-        return
-    }
-    defer audioFile.Close()
-
-    if fileHeader.Size <= 0 {
-        writeError(w, http.StatusBadRequest, "audio file is empty")
-        return
-    }
-
-    if fileHeader.Size > storage.MaxAudioSize {
-        writeError(w, http.StatusRequestEntityTooLarge, "audio file is too large")
-        return
-    }
-
-    extension, err := getAudioExtension(
-        fileHeader.Header.Get("Content-Type"),
-    )
-    if err != nil {
-        writeError(w, http.StatusUnsupportedMediaType, "unsupported audio format")
-        return
-    }
-
-    input := model.CreateAssessmentInput{
-        PracticeSessionID: r.FormValue("practice_session_id"),
-        ExerciseID: r.FormValue("exercise_id"),
-    }
-
-    if !h.validateSessionOwner(
-        w,
-        r,
-        input.PracticeSessionID,
-        input.ExerciseID,
-    ) {
-        return
-    }
-
-    audioKey, err := h.audioStorage.Save(
-        r.Context(),
-        audioFile,
-        extension,
-    )
-    if errors.Is(err, storage.ErrAudioTooLarge) {
-        writeError(w, http.StatusRequestEntityTooLarge, "audio file is too large")
-        return
-    }
-    if err != nil {
-        writeError(w, http.StatusInternalServerError, "failed to store audio file")
-        return
-    }
-
-    input.AudioKey = audioKey
-
-    assessment, err := h.service.Create(r.Context(), input)
-    if err != nil {
-        _ = h.audioStorage.Delete(context.Background(), audioKey)
-        handleServiceError(w, err)
-        return
-    }
-
-    writeJSON(w, http.StatusAccepted, assessment)
-}
-
-// GetByID mengambil status atau hasil penilaian berdasarkan ID.
-func (h *AssessmentHandler) GetByID(w http.ResponseWriter, r *http.Request) {
-    assessment, err := h.service.GetByID(
-        r.Context(),
-        r.PathValue("id"),
-    )
-    if err != nil {
-        handleServiceError(w, err)
-        return
-    }
-
-    if !h.validateSessionOwner(
-        w,
-        r,
-        assessment.PracticeSessionID,
-        assessment.ExerciseID,
-    ) {
-        return
-    }
-
-    writeJSON(w, http.StatusOK, assessment)
+	writeJSON(w, http.StatusOK, assessment)
 }
