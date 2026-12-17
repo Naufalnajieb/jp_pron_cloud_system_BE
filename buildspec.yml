@@ -1,0 +1,114 @@
+version: 0.2
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: "ap-southeast-1"
+    IMAGE_TAG: "1.0.0"
+
+phases:
+  pre_build:
+    commands:
+      - |
+        set -euo pipefail
+
+        ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+
+        ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+
+        echo "======================================"
+        echo "KOTO BACKEND IMAGE BUILD"
+        echo "======================================"
+        echo "Region: ${AWS_DEFAULT_REGION}"
+        echo "Account: ${ACCOUNT_ID}"
+
+        aws ecr get-login-password \
+          --region "${AWS_DEFAULT_REGION}" \
+          | docker login \
+              --username AWS \
+              --password-stdin "${ECR_REGISTRY}"
+
+        echo "ECR login successful."
+
+  build:
+    commands:
+      - |
+        set -euo pipefail
+
+        ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+        ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+        IMAGE_TAG="${IMAGE_TAG:-1.0.0}"
+
+        build_go_image() {
+          local repository="$1"
+          local app_path="$2"
+
+          local image="${ECR_REGISTRY}/${repository}:${IMAGE_TAG}"
+
+          echo ""
+          echo "Building ${repository}"
+
+          docker build --pull \
+            --file deploy/docker/Dockerfile.golang \
+            --build-arg "APP_PATH=${app_path}" \
+            --tag "${image}" \
+            .
+
+          docker push "${image}"
+
+          echo "Successfully pushed ${image}"
+        }
+
+        # 1. Database migration
+        build_go_image \
+          "jp-pron-migrate" \
+          "./cmd/migrate"
+
+        # 2. Learning Content Service
+        build_go_image \
+          "jp-pron-learning-service" \
+          "./cmd/learning-service"
+
+        # 3. User Profile Service
+        build_go_image \
+          "jp-pron-user-profile-service" \
+          "./cmd/user-profile-service"
+
+        # 4. Practice Session Service
+        build_go_image \
+          "jp-pron-practice-service" \
+          "./cmd/practice-service"
+
+        # 5. Speech Assessment Service
+        build_go_image \
+          "jp-pron-assessment-service" \
+          "./cmd/assessment-service"
+
+        # 6. Progress Analytics Service
+        build_go_image \
+          "jp-pron-progress-service" \
+          "./cmd/progress-service"
+
+        # 7. Speech Worker
+        build_go_image \
+          "jp-pron-speech-worker" \
+          "./cmd/speech-worker"
+
+        # 8. Pronunciada Engine
+        PRONUNCIADA_IMAGE="${ECR_REGISTRY}/jp-pronunciada:${IMAGE_TAG}"
+
+        echo ""
+        echo "Building Pronunciada Engine"
+
+        docker build --pull \
+          --file deploy/docker/Dockerfile.pronunciada \
+          --tag "${PRONUNCIADA_IMAGE}" \
+          .
+
+        docker push "${PRONUNCIADA_IMAGE}"
+
+        echo "Successfully pushed ${PRONUNCIADA_IMAGE}"
+
+        echo ""
+        echo "======================================"
+        echo "ALL KOTO IMAGES PUSHED SUCCESSFULLY"
+        echo "======================================"
