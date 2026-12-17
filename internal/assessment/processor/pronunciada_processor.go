@@ -303,21 +303,16 @@ func buildFeedback(
 ) (float64, json.RawMessage, error) {
 	var engineResponse pronunciadaHTTPResponse
 	if err := json.Unmarshal(responseBody, &engineResponse); err != nil {
-		return 0, nil, fmt.Errorf("decode Pronunciada response: %w", err)
+		return 0, nil, fmt.Errorf(
+			"decode Pronunciada response: %w",
+			err,
+		)
 	}
 
-	var total *float64
+	var total float64
+	hasTotal := false
 
-	if rawTotal, ok := engineResponse.Scores["total"]; ok {
-		value, err := decodeUnitScore(rawTotal, "total")
-		if err != nil {
-			return 0, nil, err
-		}
-		total = &value
-	}
-
-	// API native Pronunciada menggunakan prob.
-	// scores.total tetap didukung untuk kompatibilitas respons yang sudah dipakai.
+	// Gunakan prob sebagai skor keseluruhan native Pronunciada.
 	if engineResponse.Prob != nil {
 		value := *engineResponse.Prob
 
@@ -330,24 +325,32 @@ func buildFeedback(
 			)
 		}
 
-		if total == nil {
-			total = &value
-		} else if math.Abs(*total-value) > 0.01 {
-			return 0, nil, fmt.Errorf(
-				"Pronunciada returned conflicting overall score fields",
-			)
+		total = value
+		hasTotal = true
+	}
+
+	// scores.total hanya digunakan sebagai fallback.
+	if !hasTotal {
+		if rawTotal, ok := engineResponse.Scores["total"]; ok {
+			value, err := decodeUnitScore(rawTotal, "total")
+			if err != nil {
+				return 0, nil, err
+			}
+
+			total = value
+			hasTotal = true
 		}
 	}
 
-	if total == nil {
+	if !hasTotal {
 		return 0, nil, fmt.Errorf(
-			"Pronunciada overall score is missing (expected prob or scores.total)",
+			"Pronunciada overall score is missing",
 		)
 	}
 
-	// Skor utama dan dimensi dikirim ke frontend dalam skala 0-100.
+	// Normalisasi skor keseluruhan ke skala 0-100.
 	normalizedScores := map[string]float64{
-		"total": *total * 100,
+		"total": total * 100,
 	}
 
 	prosodicScore := engineResponse.Prosodic
@@ -380,7 +383,7 @@ func buildFeedback(
 		normalizedScores[name] = *value * 100
 	}
 
-	// Beberapa respons mengirim dimensi di dalam object scores.
+	// Ambil dimensi tambahan jika dikirim di dalam object scores.
 	for name, raw := range engineResponse.Scores {
 		if name == "total" {
 			continue
@@ -447,7 +450,7 @@ func buildFeedback(
 		)
 	}
 
-	return *total * 100, feedbackJSON, nil
+	return total * 100, feedbackJSON, nil
 }
 
 // Process mengirim audio dan teks referensi ke Pronunciada untuk dinilai.

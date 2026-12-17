@@ -16,6 +16,7 @@ tags:
   - name: Practice
   - name: Assessment
   - name: Progress
+  - name: User Profile
 
 components:
   securitySchemes:
@@ -229,6 +230,53 @@ components:
           type: string
           format: date-time
           nullable: true
+
+    UserProfile:
+      type: object
+      required:
+        - user_id
+        - display_name
+        - jlpt_level
+        - daily_goal_minutes
+      properties:
+        user_id:
+          type: string
+          description: Cognito subject pengguna.
+        display_name:
+          type: string
+          maxLength: 80
+        jlpt_level:
+          type: string
+          enum: [N5, N4, N3, N2, N1]
+        daily_goal_minutes:
+          type: integer
+          minimum: 5
+          maximum: 180
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UpdateUserProfileRequest:
+      type: object
+      required:
+        - display_name
+        - jlpt_level
+        - daily_goal_minutes
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        jlpt_level:
+          type: string
+          enum: [N5, N4, N3, N2, N1]
+        daily_goal_minutes:
+          type: integer
+          minimum: 5
+          maximum: 180
 
     ScoreHistoryItem:
       type: object
@@ -565,3 +613,54 @@ paths:
                 $ref: "#/components/schemas/ScoreHistoryPage"
         "404":
           description: Progres tidak ditemukan.
+
+  /api/v1/users/me:
+    get:
+      tags:
+        - User Profile
+      summary: Mendapatkan profil pengguna yang sedang login
+      description: >
+        Identitas pengguna diambil dari Cognito Access Token (claim sub).
+        Client tidak mengirim user_id untuk menentukan pemilik profil.
+      security:
+        - CognitoBearer: []
+      responses:
+        "200":
+          description: Profil pengguna berhasil diambil atau dibuat dengan nilai default.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          description: Access token tidak ada atau tidak valid.
+        "500":
+          description: Gagal membaca profil pengguna.
+
+    put:
+      tags:
+        - User Profile
+      summary: Memperbarui profil pengguna yang sedang login
+      description: >
+        Hanya display_name, jlpt_level, dan daily_goal_minutes yang dapat
+        diperbarui. user_id selalu berasal dari Cognito Access Token.
+      security:
+        - CognitoBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserProfileRequest"
+      responses:
+        "200":
+          description: Profil pengguna berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          description: Body JSON atau nilai profil tidak valid.
+        "401":
+          description: Access token tidak ada atau tidak valid.
+        "500":
+          description: Gagal memperbarui profil pengguna.

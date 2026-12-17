@@ -160,6 +160,14 @@ Resources:
         ScanOnPush: true
       ImageTagMutability: MUTABLE
 
+  UserProfileRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: jp-pron-user-profile-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+
   LearningLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -182,6 +190,12 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /jp-pron/progress-service
+      RetentionInDays: 14
+
+  UserProfileLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /jp-pron/user-profile-service
       RetentionInDays: 14
 
   SpeechWorkerLogGroup:
@@ -293,6 +307,7 @@ Resources:
                   - !GetAtt SpeechWorkerRepository.Arn
                   - !GetAtt PronunciadaRepository.Arn
                   - !GetAtt MigrationRepository.Arn
+                  - !GetAtt UserProfileRepository.Arn
 
         - PolicyName: CloudWatchLogsWrite
           PolicyDocument:
@@ -378,3 +393,7 @@ Outputs:
   MigrationRepositoryUri:
     Description: Migration ECR repository URI.
     Value: !GetAtt MigrationRepository.RepositoryUri
+
+  UserProfileRepositoryUri:
+    Description: User Profile Service ECR repository URI.
+    Value: !GetAtt UserProfileRepository.RepositoryUri

@@ -29,7 +29,7 @@ services:
     image: jp-pron-migrate:local
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.go
+      dockerfile: deploy/docker/Dockerfile.golang
       args:
         APP_PATH: ./cmd/migrate
 
@@ -46,13 +46,21 @@ services:
     image: jp-pron-learning-service:local
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.go
+      dockerfile: deploy/docker/Dockerfile.golang
       args:
         APP_PATH: ./cmd/learning-service
 
     environment:
       DATABASE_URL: ${DATABASE_URL_DOCKER}
       HTTP_ADDR: ":8081"
+
+      APP_ENV: ${APP_ENV:-development}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:-}
 
     ports:
       - "127.0.0.1:8081:8081"
@@ -72,17 +80,63 @@ services:
 
     restart: unless-stopped
 
+  user-profile-service:
+    image: jp-pron-user-profile-service:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.golang
+      args:
+        APP_PATH: ./cmd/user-profile-service
+
+    environment:
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      USER_PROFILE_HTTP_ADDR: ":8085"
+
+      APP_ENV: ${APP_ENV:-development}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:-}
+
+    ports:
+      - "127.0.0.1:8085:8085"
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O - http://127.0.0.1:8085/healthz >/dev/null || exit 1
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
   practice-service:
     image: jp-pron-practice-service:local
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.go
+      dockerfile: deploy/docker/Dockerfile.golang
       args:
         APP_PATH: ./cmd/practice-service
 
     environment:
       DATABASE_URL: ${DATABASE_URL_DOCKER}
       PRACTICE_HTTP_ADDR: ":8082"
+
+      APP_ENV: ${APP_ENV:-development}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:-}
 
     ports:
       - "127.0.0.1:8082:8082"
@@ -106,13 +160,22 @@ services:
     image: jp-pron-assessment-service:local
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.go
+      dockerfile: deploy/docker/Dockerfile.golang
       args:
         APP_PATH: ./cmd/assessment-service
 
     environment:
       DATABASE_URL: ${DATABASE_URL_DOCKER}
       ASSESSMENT_HTTP_ADDR: ":8083"
+
+      APP_ENV: ${APP_ENV:-development}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:-}
+
       AUDIO_STORAGE_DRIVER: local
       AUDIO_STORAGE_LOCAL_DIR: /app/var
 
@@ -141,13 +204,21 @@ services:
     image: jp-pron-progress-service:local
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.go
+      dockerfile: deploy/docker/Dockerfile.golang
       args:
         APP_PATH: ./cmd/progress-service
 
     environment:
       DATABASE_URL: ${DATABASE_URL_DOCKER}
       PROGRESS_HTTP_ADDR: ":8084"
+
+      APP_ENV: ${APP_ENV:-development}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:-}
 
     ports:
       - "127.0.0.1:8084:8084"
@@ -193,7 +264,7 @@ services:
     image: jp-pron-speech-worker:local
     build:
       context: ../..
-      dockerfile: deploy/docker/Dockerfile.go
+      dockerfile: deploy/docker/Dockerfile.golang
       args:
         APP_PATH: ./cmd/speech-worker
 

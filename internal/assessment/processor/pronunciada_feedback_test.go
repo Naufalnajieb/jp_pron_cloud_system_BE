@@ -121,3 +121,34 @@ func TestBuildFeedbackRejectsInvalidTotal(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildFeedbackPrefersNativeProbOverLegacyTotal(t *testing.T) {
+	body := []byte(`{
+		"prob": 0.4135,
+		"scores": {
+			"total": 0.7821,
+			"accuracy": 0.434
+		}
+	}`)
+
+	score, feedbackJSON, err := buildFeedback(body)
+	if err != nil {
+		t.Fatalf("buildFeedback returned error: %v", err)
+	}
+
+	if math.Abs(score-41.35) > 0.001 {
+		t.Fatalf("expected native prob score 41.35, got %.4f", score)
+	}
+
+	var feedback struct {
+		Scores map[string]float64 `json:"scores"`
+	}
+
+	if err := json.Unmarshal(feedbackJSON, &feedback); err != nil {
+		t.Fatal(err)
+	}
+
+	if math.Abs(feedback.Scores["total"]-41.35) > 0.001 {
+		t.Fatalf("expected total 41.35, got %.4f", feedback.Scores["total"])
+	}
+}

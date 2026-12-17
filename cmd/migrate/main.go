@@ -83,6 +83,7 @@ func collectMigrationFiles() ([]string, error) {
         "learning",
         "practice",
         "assessment",
+        "user_profile",
     }
 
     files := make([]string, 0)

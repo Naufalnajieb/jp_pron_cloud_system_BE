@@ -1,110 +1,108 @@
-# Japanese Pronunciation Cloud System
+# KOTO — Japanese Pronunciation Cloud System
 
-Sistem analisis dan koreksi pelafalan bahasa Jepang untuk pembelajar Indonesia.
-Backend menggunakan Go microservices, PostgreSQL, dan Pronunciada sebagai
-pronunciation assessment engine.
+KOTO adalah aplikasi web untuk membantu pembelajar bahasa Jepang di
+Indonesia melatih pelafalan melalui kalimat yang disediakan sistem,
+menerima evaluasi otomatis, dan memantau perkembangan latihan.
 
-## Services
+Nama project:
 
-| Service | Port | Responsibility |
+**Sistem Analisis dan Koreksi Pelafalan Bahasa Jepang Berbasis Cloud
+Menggunakan AWS**
+
+## 1. Product scope
+
+KOTO menggunakan pendekatan guided speaking practice.
+
+Alur utama pengguna:
+
+1. Pengguna membuka dashboard.
+2. Pengguna memilih kalimat berdasarkan materi dan level JLPT.
+3. Pengguna membaca atau mendengarkan kalimat referensi.
+4. Pengguna merekam pelafalan melalui mikrofon browser.
+5. Backend menerima rekaman dan membuat assessment.
+6. Speech Worker memproses rekaman menggunakan Pronunciada.
+7. Hasil evaluasi ditampilkan pada sesi speaking.
+8. Progress Service menyediakan riwayat dan ringkasan latihan.
+
+Target pengguna adalah pembelajar bahasa Jepang di Indonesia.
+
+Tidak ada admin portal dalam ruang lingkup MVP. KOTO bukan aplikasi
+penerjemah percakapan bebas dan bukan sistem sertifikasi kemampuan
+berbicara bahasa Jepang.
+
+## 2. Current technology stack
+
+| Bagian | Teknologi | Tanggung jawab |
+|---|---|---|
+| Frontend | React, TypeScript, Vite | UI dan interaksi pengguna |
+| Core API | Go | REST API dan aturan bisnis |
+| Database | PostgreSQL 17 | Data materi, sesi, assessment, dan progres |
+| Audio worker | Go | Pemrosesan assessment secara asynchronous |
+| Pronunciation engine | Pronunciada, Python | Evaluasi pelafalan bahasa Jepang |
+| Container | Docker, Docker Compose | Packaging dan lifecycle service |
+| Reverse proxy production | Caddy | Routing API dan HTTPS |
+| Audio storage | Local / Amazon S3 | Penyimpanan audio |
+| Authentication | Amazon Cognito | Identitas dan verifikasi access token |
+
+Catatan teknologi:
+
+- Source backend terbaru menggunakan Go, bukan FastAPI.
+- Pronunciada menjadi pronunciation assessment engine yang digunakan
+  oleh Speech Worker.
+- Catatan lama mengenai Azure Speech Assessment dan Amazon Transcribe
+  merupakan alternatif/rencana sebelumnya, bukan dependency aktif
+  pada implementasi ini.
+- Frontend dikembangkan di repository terpisah:
+  `jp_pron_cloud_system_FE`.
+
+## 3. Backend services
+
+| Service | Port | Tanggung jawab |
 |---|---:|---|
-| Learning Content | 8081 | Japanese learning exercises |
-| Practice Session | 8082 | Practice session lifecycle |
-| Speech Assessment | 8083 | Audio upload and assessment status |
-| Progress | 8084 | User learning progress |
-| Speech Worker | - | Asynchronous audio processing |
-| Pronunciada | 8765 | Japanese pronunciation scoring |
-| PostgreSQL | 5433 (host) | Shared local database |
+| Learning Content | 8081 | Daftar, detail, dan materi acak |
+| Practice Session | 8082 | Lifecycle sesi latihan |
+| Speech Assessment | 8083 | Upload audio dan status assessment |
+| Progress | 8084 | Ringkasan dan riwayat latihan |
+| Speech Worker | - | Memproses assessment antrean |
+| Pronunciada | 8765 | Penilaian pelafalan |
+| PostgreSQL | 5433 host lokal | Database development |
 
-## Local development
+Setiap Go service memiliki pemisahan domain berdasarkan handler,
+service, repository, model, dan routes. Folder `cmd` berisi entry point
+untuk masing-masing service.
 
-Requirements:
+## 4. Main request flow
 
-- Go 1.27.5
-- Docker Desktop with Docker Compose
-- Python 3.14 or compatible runtime for standalone Pronunciada development
-
-Prepare environment:
-
-    copy .env.example .env
-
-Start the complete local stack:
-
-    docker compose --env-file .env -f deploy/local/docker-compose.yml up -d --build
-
-Inspect running containers:
-
-    docker ps
-
-View worker logs:
-
-    docker compose --env-file .env -f deploy/local/docker-compose.yml logs -f speech-worker
-
-View Pronunciada logs:
-
-    docker compose --env-file .env -f deploy/local/docker-compose.yml logs -f pronunciada
-
-Stop the stack without deleting PostgreSQL data:
-
-    docker compose --env-file .env -f deploy/local/docker-compose.yml down
-
-Do not use `down -v` unless the local database volume is intentionally being deleted.
-
-## API endpoints
-
-### Learning Content
-
-- GET /api/v1/exercises
-- GET /api/v1/exercises/random
-- GET /api/v1/exercises/{id}
-
-### Practice Session
-
-- POST /api/v1/sessions
-- GET /api/v1/sessions/{id}
-- POST /api/v1/sessions/{id}/complete
-
-### Speech Assessment
-
-- POST /api/v1/assessments/upload
-- GET /api/v1/assessments/{id}
-
-### Progress
-
-- GET /api/v1/progress/{user_id}/summary
-- GET /api/v1/progress/{user_id}/history
-
-## Audio storage
-
-Local development:
-
-    AUDIO_STORAGE_DRIVER=local
-    AUDIO_STORAGE_LOCAL_DIR=var
-
-AWS deployment:
-
-    AUDIO_STORAGE_DRIVER=s3
-    AUDIO_STORAGE_S3_BUCKET=<bucket-name>
-    AUDIO_STORAGE_S3_PREFIX=audio
-    AWS_REGION=ap-southeast-1
-
-Use IAM roles for AWS credentials in deployed environments.
-Do not commit `.env`, audio recordings, or AWS credentials.
-
-## Database migrations
-
-Database migrations and seeds are executed by:
-
-    go run ./cmd/migrate
-
-The Docker Compose stack runs this command before starting application services.
-
-## Testing
-
-Run all Go unit tests:
-
-    go test ./...
-
-Run static analysis:
-
-    go vet ./...
+```text
+React Frontend
+    |
+    +---- GET exercises ----------------> Learning Service
+    |
+    +---- POST session -----------------> Practice Service
+    |
+    +---- Record audio -----------------> Browser MediaRecorder
+    |
+    +---- POST audio -------------------> Speech Assessment
+                                              |
+                                              v
+                                        Audio Storage
+                                              |
+                                              v
+                                         PostgreSQL
+                                              |
+                                              v
+                                      Speech Worker
+                                              |
+                                              v
+                                         Pronunciada
+                                              |
+                                              v
+                                       Assessment Result
+                                              |
+                         +--------------------+
+                         |
+                         v
+                   Progress Service
+                         |
+                         v
+                    React UI
