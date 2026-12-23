@@ -8,7 +8,6 @@ import (
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/userprofile/repository"
 )
 
-// UserProfileService menjalankan aturan bisnis sederhana untuk profil belajar.
 type UserProfileService struct {
 	repository repository.UserProfileRepository
 }
@@ -39,7 +38,11 @@ func (s *UserProfileService) GetOrCreate(
 		fallbackName = string(runes[:80])
 	}
 
-	return s.repository.GetOrCreate(ctx, userID, fallbackName)
+	return s.repository.GetOrCreate(
+		ctx,
+		userID,
+		fallbackName,
+	)
 }
 
 func (s *UserProfileService) Update(
@@ -49,22 +52,22 @@ func (s *UserProfileService) Update(
 ) (*model.UserProfile, error) {
 	userID = strings.TrimSpace(userID)
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
-	input.JLPTLevel = strings.ToUpper(strings.TrimSpace(input.JLPTLevel))
 
-	if userID == "" || len(userID) > 255 ||
-		input.DisplayName == "" || len([]rune(input.DisplayName)) > 80 {
+	if userID == "" ||
+		len(userID) > 255 ||
+		input.DisplayName == "" ||
+		len([]rune(input.DisplayName)) > 80 {
 		return nil, model.ErrInvalidInput
 	}
 
-	switch input.JLPTLevel {
-	case "N5", "N4", "N3", "N2", "N1":
-	default:
+	if input.DailyGoalMinutes < 5 ||
+		input.DailyGoalMinutes > 180 {
 		return nil, model.ErrInvalidInput
 	}
 
-	if input.DailyGoalMinutes < 5 || input.DailyGoalMinutes > 180 {
-		return nil, model.ErrInvalidInput
-	}
-
-	return s.repository.Update(ctx, userID, input)
+	return s.repository.Update(
+		ctx,
+		userID,
+		input,
+	)
 }

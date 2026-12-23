@@ -6,31 +6,38 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/model"
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/service"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/platform/auth"
 )
 
 type ExerciseHandler struct {
 	service *service.ExerciseService
 }
 
-// NewExerciseHandler membuat handler materi pembelajaran.
-func NewExerciseHandler(svc *service.ExerciseService) *ExerciseHandler {
-	return &ExerciseHandler{
-		service: svc,
-	}
+func NewExerciseHandler(
+	svc *service.ExerciseService,
+) *ExerciseHandler {
+	return &ExerciseHandler{service: svc}
 }
 
-// writeJSON mengirim respons JSON.
-func writeJSON(w http.ResponseWriter, status int, data any) {
+func writeJSON(
+	w http.ResponseWriter,
+	status int,
+	data any,
+) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-// writeError mengirim pesan error yang aman untuk client.
-func writeError(w http.ResponseWriter, status int, message string) {
+func writeError(
+	w http.ResponseWriter,
+	status int,
+	message string,
+) {
 	writeJSON(w, status, map[string]any{
 		"error": map[string]string{
 			"message": message,
@@ -38,13 +45,16 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	})
 }
 
-// parsePositiveInt memvalidasi parameter integer positif.
-func parsePositiveInt(value string, defaultValue int) (int, error) {
+func parsePositiveInt(
+	value string,
+	defaultValue int,
+) (int, error) {
 	if value == "" {
 		return defaultValue, nil
 	}
 
 	number, err := strconv.Atoi(value)
+
 	if err != nil || number < 1 {
 		return 0, errors.New("invalid positive integer")
 	}
@@ -52,12 +62,14 @@ func parsePositiveInt(value string, defaultValue int) (int, error) {
 	return number, nil
 }
 
-// List mengambil daftar materi beserta filter dan pagination.
-func (h *ExerciseHandler) List(w http.ResponseWriter, r *http.Request) {
+func (h *ExerciseHandler) List(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	query := r.URL.Query()
 
 	page, err := parsePositiveInt(query.Get("page"), 1)
-	if err != nil {
+	if err != nil || page > 1_000_000 {
 		writeError(w, http.StatusBadRequest, "Invalid page parameter")
 		return
 	}
@@ -69,16 +81,25 @@ func (h *ExerciseHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filter := model.ExerciseFilter{
-		Level:  query.Get("level"),
-		Topic:  query.Get("topic"),
+		Search: strings.TrimSpace(query.Get("search")),
 		Limit:  pageSize,
 		Offset: (page - 1) * pageSize,
 	}
 
-	exercises, err := h.service.List(r.Context(), filter)
+	// Jika pengguna sudah login, urutan materi menjadi personal.
+	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+		filter.UserID = principal.Subject
+	}
+
+	exercises, total, err := h.service.List(r.Context(), filter)
+
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidFilter) {
-			writeError(w, http.StatusBadRequest, "Invalid filter")
+			writeError(
+				w,
+				http.StatusBadRequest,
+				"Invalid pagination or search parameters",
+			)
 			return
 		}
 
@@ -87,31 +108,48 @@ func (h *ExerciseHandler) List(w http.ResponseWriter, r *http.Request) {
 			"error", err,
 			"page", page,
 			"page_size", pageSize,
-			"level", filter.Level,
-			"topic", filter.Topic,
 		)
 
-		writeError(w, http.StatusInternalServerError, "Failed to get exercises")
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to get exercises",
+		)
 		return
+	}
+
+	totalPages := 0
+
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": exercises,
 		"meta": map[string]int{
-			"page":      page,
-			"page_size": pageSize,
+			"page":        page,
+			"page_size":   pageSize,
+			"total":       total,
+			"total_pages": totalPages,
 		},
 	})
 }
 
-// GetByID mengambil satu materi berdasarkan ID.
-func (h *ExerciseHandler) GetByID(w http.ResponseWriter, r *http.Request) {
+func (h *ExerciseHandler) GetByID(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	id := r.PathValue("id")
 
 	exercise, err := h.service.GetByID(r.Context(), id)
+
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "Exercise not found")
+			writeError(
+				w,
+				http.StatusNotFound,
+				"Exercise not found",
+			)
 			return
 		}
 
@@ -121,7 +159,11 @@ func (h *ExerciseHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 			"exercise_id", id,
 		)
 
-		writeError(w, http.StatusInternalServerError, "Failed to get exercise")
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to get exercise",
+		)
 		return
 	}
 
@@ -130,30 +172,32 @@ func (h *ExerciseHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Random mengambil satu materi secara acak.
-func (h *ExerciseHandler) Random(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-
-	exercise, err := h.service.GetRandom(
-		r.Context(),
-		query.Get("level"),
-		query.Get("topic"),
-	)
+func (h *ExerciseHandler) Random(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	exercise, err := h.service.GetRandom(r.Context())
 
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "No matching exercise found")
+			writeError(
+				w,
+				http.StatusNotFound,
+				"No exercise is available",
+			)
 			return
 		}
 
 		slog.Error(
 			"failed to get random exercise",
 			"error", err,
-			"level", query.Get("level"),
-			"topic", query.Get("topic"),
 		)
 
-		writeError(w, http.StatusInternalServerError, "Failed to get exercise")
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"Failed to get exercise",
+		)
 		return
 	}
 

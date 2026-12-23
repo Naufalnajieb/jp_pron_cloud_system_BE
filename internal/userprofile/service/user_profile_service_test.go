@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/userprofile/model"
@@ -23,9 +24,9 @@ func (f *fakeUserProfileRepository) GetOrCreate(
 	f.getFallbackName = fallbackName
 
 	return &model.UserProfile{
-		UserID:      userID,
-		DisplayName: fallbackName,
-		JLPTLevel:   "N5",
+		UserID:           userID,
+		DisplayName:      fallbackName,
+		DailyGoalMinutes: 15,
 	}, nil
 }
 
@@ -40,16 +41,15 @@ func (f *fakeUserProfileRepository) Update(
 	return &model.UserProfile{
 		UserID:           userID,
 		DisplayName:      input.DisplayName,
-		JLPTLevel:        input.JLPTLevel,
 		DailyGoalMinutes: input.DailyGoalMinutes,
 	}, nil
 }
 
-func TestGetOrCreateNormalizesIdentityAndFallbackName(t *testing.T) {
+func TestGetOrCreateNormalizesIdentityAndName(t *testing.T) {
 	repo := &fakeUserProfileRepository{}
-	profileService := NewUserProfileService(repo)
+	svc := NewUserProfileService(repo)
 
-	profile, err := profileService.GetOrCreate(
+	profile, err := svc.GetOrCreate(
 		context.Background(),
 		"  cognito-subject  ",
 		"  Naufal  ",
@@ -59,37 +59,34 @@ func TestGetOrCreateNormalizesIdentityAndFallbackName(t *testing.T) {
 	}
 
 	if repo.getUserID != "cognito-subject" {
-		t.Fatalf(
-			"repository user ID = %q, want %q",
+		t.Errorf(
+			"user ID = %q, want cognito-subject",
 			repo.getUserID,
-			"cognito-subject",
 		)
 	}
 
 	if repo.getFallbackName != "Naufal" {
-		t.Fatalf(
-			"fallback name = %q, want %q",
+		t.Errorf(
+			"fallback name = %q, want Naufal",
 			repo.getFallbackName,
-			"Naufal",
 		)
 	}
 
 	if profile.UserID != "cognito-subject" {
-		t.Fatalf(
-			"profile user ID = %q, want %q",
+		t.Errorf(
+			"profile user ID = %q, want cognito-subject",
 			profile.UserID,
-			"cognito-subject",
 		)
 	}
 }
 
-func TestGetOrCreateUsesDefaultNameAndRejectsInvalidUserID(t *testing.T) {
+func TestGetOrCreateUsesDefaultName(t *testing.T) {
 	repo := &fakeUserProfileRepository{}
-	profileService := NewUserProfileService(repo)
+	svc := NewUserProfileService(repo)
 
-	profile, err := profileService.GetOrCreate(
+	profile, err := svc.GetOrCreate(
 		context.Background(),
-		"subject-1",
+		"subject-001",
 		"   ",
 	)
 	if err != nil {
@@ -97,20 +94,49 @@ func TestGetOrCreateUsesDefaultNameAndRejectsInvalidUserID(t *testing.T) {
 	}
 
 	if profile.DisplayName != "Learner" {
-		t.Fatalf(
+		t.Errorf(
 			"display name = %q, want Learner",
 			profile.DisplayName,
 		)
 	}
+}
 
-	_, err = profileService.GetOrCreate(
+func TestGetOrCreateTruncatesLongName(t *testing.T) {
+	repo := &fakeUserProfileRepository{}
+	svc := NewUserProfileService(repo)
+
+	name := strings.Repeat("A", 100)
+
+	profile, err := svc.GetOrCreate(
+		context.Background(),
+		"subject-001",
+		name,
+	)
+	if err != nil {
+		t.Fatalf("GetOrCreate() error = %v", err)
+	}
+
+	if len([]rune(profile.DisplayName)) != 80 {
+		t.Errorf(
+			"display name length = %d, want 80",
+			len([]rune(profile.DisplayName)),
+		)
+	}
+}
+
+func TestGetOrCreateRejectsInvalidUserID(t *testing.T) {
+	repo := &fakeUserProfileRepository{}
+	svc := NewUserProfileService(repo)
+
+	_, err := svc.GetOrCreate(
 		context.Background(),
 		"   ",
 		"Learner",
 	)
+
 	if err != model.ErrInvalidInput {
 		t.Fatalf(
-			"GetOrCreate(invalid user ID) error = %v, want ErrInvalidInput",
+			"error = %v, want ErrInvalidInput",
 			err,
 		)
 	}
@@ -118,14 +144,13 @@ func TestGetOrCreateUsesDefaultNameAndRejectsInvalidUserID(t *testing.T) {
 
 func TestUpdateNormalizesAndPersistsInput(t *testing.T) {
 	repo := &fakeUserProfileRepository{}
-	profileService := NewUserProfileService(repo)
+	svc := NewUserProfileService(repo)
 
-	profile, err := profileService.Update(
+	profile, err := svc.Update(
 		context.Background(),
-		" subject-1 ",
+		" subject-001 ",
 		model.UpdateProfileInput{
 			DisplayName:      "  Naufal  ",
-			JLPTLevel:        " n4 ",
 			DailyGoalMinutes: 30,
 		},
 	)
@@ -133,36 +158,29 @@ func TestUpdateNormalizesAndPersistsInput(t *testing.T) {
 		t.Fatalf("Update() error = %v", err)
 	}
 
-	if repo.updateUserID != "subject-1" {
-		t.Fatalf(
-			"repository user ID = %q, want subject-1",
+	if repo.updateUserID != "subject-001" {
+		t.Errorf(
+			"user ID = %q, want subject-001",
 			repo.updateUserID,
 		)
 	}
 
 	if repo.updateInput.DisplayName != "Naufal" {
-		t.Fatalf(
+		t.Errorf(
 			"display name = %q, want Naufal",
 			repo.updateInput.DisplayName,
 		)
 	}
 
-	if repo.updateInput.JLPTLevel != "N4" {
-		t.Fatalf(
-			"JLPT level = %q, want N4",
-			repo.updateInput.JLPTLevel,
-		)
-	}
-
 	if profile.DailyGoalMinutes != 30 {
-		t.Fatalf(
+		t.Errorf(
 			"daily goal = %d, want 30",
 			profile.DailyGoalMinutes,
 		)
 	}
 }
 
-func TestUpdateRejectsInvalidProfileValues(t *testing.T) {
+func TestUpdateRejectsInvalidInput(t *testing.T) {
 	tests := []struct {
 		name   string
 		userID string
@@ -173,43 +191,38 @@ func TestUpdateRejectsInvalidProfileValues(t *testing.T) {
 			userID: " ",
 			input: model.UpdateProfileInput{
 				DisplayName:      "Learner",
-				JLPTLevel:        "N5",
 				DailyGoalMinutes: 15,
 			},
 		},
 		{
 			name:   "empty display name",
-			userID: "subject-1",
+			userID: "subject-001",
 			input: model.UpdateProfileInput{
-				DisplayName:      "  ",
-				JLPTLevel:        "N5",
+				DisplayName:      "   ",
 				DailyGoalMinutes: 15,
 			},
 		},
 		{
-			name:   "unsupported JLPT level",
-			userID: "subject-1",
+			name:   "display name too long",
+			userID: "subject-001",
 			input: model.UpdateProfileInput{
-				DisplayName:      "Learner",
-				JLPTLevel:        "N6",
+				DisplayName:      strings.Repeat("A", 81),
 				DailyGoalMinutes: 15,
 			},
 		},
 		{
-			name:   "goal below minimum",
-			userID: "subject-1",
+			name:   "daily goal below minimum",
+			userID: "subject-001",
 			input: model.UpdateProfileInput{
 				DisplayName:      "Learner",
-				JLPTLevel:        "N5",
 				DailyGoalMinutes: 4,
 			},
 		},
 		{
-			name:   "goal above maximum",
-			userID: "subject-1",
+			name:   "daily goal above maximum",
+			userID: "subject-001",
 			input: model.UpdateProfileInput{
 				DisplayName:      "Learner",
-				JLPTLevel:        "N5",
 				DailyGoalMinutes: 181,
 			},
 		},
@@ -217,11 +230,11 @@ func TestUpdateRejectsInvalidProfileValues(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			profileService := NewUserProfileService(
+			svc := NewUserProfileService(
 				&fakeUserProfileRepository{},
 			)
 
-			_, err := profileService.Update(
+			_, err := svc.Update(
 				context.Background(),
 				test.userID,
 				test.input,
@@ -229,7 +242,7 @@ func TestUpdateRejectsInvalidProfileValues(t *testing.T) {
 
 			if err != model.ErrInvalidInput {
 				t.Fatalf(
-					"Update() error = %v, want ErrInvalidInput",
+					"error = %v, want ErrInvalidInput",
 					err,
 				)
 			}

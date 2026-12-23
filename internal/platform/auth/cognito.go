@@ -276,12 +276,18 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
             return
         }
 
-        if isPublicRoute(r) || !m.enabled {
+        authorizationHeader := strings.TrimSpace(
+            r.Header.Get("Authorization"),
+        )
+
+        // Katalog tetap bisa diakses tanpa login.
+        if !m.enabled || (isPublicRoute(r) && authorizationHeader == "") {
             next.ServeHTTP(w, r)
             return
         }
 
-        authorization := strings.Fields(r.Header.Get("Authorization"))
+        authorization := strings.Fields(authorizationHeader)
+
         if len(authorization) != 2 ||
             !strings.EqualFold(authorization[0], "Bearer") {
             writeAuthError(
@@ -293,6 +299,7 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
         }
 
         principal, err := m.verifyToken(authorization[1])
+
         if err != nil {
             writeAuthError(
                 w,

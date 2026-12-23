@@ -1,109 +1,231 @@
 package service
 
 import (
-    "context"
-    "testing"
+	"context"
+	"errors"
+	"strings"
+	"testing"
 
-    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/model"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/model"
 )
 
-// fakeExerciseRepository digunakan untuk menguji service tanpa database.
 type fakeExerciseRepository struct {
-    exercises []model.Exercise
-    lastFilter model.ExerciseFilter
+	exercises  []model.Exercise
+	total      int
+	lastFilter model.ExerciseFilter
+	randomErr  error
 }
 
-// List mengembalikan data latihan simulasi.
 func (r *fakeExerciseRepository) List(
-    ctx context.Context,
-    filter model.ExerciseFilter,
-) ([]model.Exercise, error) {
-    r.lastFilter = filter
-    return r.exercises, nil
+	_ context.Context,
+	filter model.ExerciseFilter,
+) ([]model.Exercise, int, error) {
+	r.lastFilter = filter
+
+	total := r.total
+	if total == 0 {
+		total = len(r.exercises)
+	}
+
+	return r.exercises, total, nil
 }
 
-// GetByID mencari latihan berdasarkan ID dari data simulasi.
 func (r *fakeExerciseRepository) GetByID(
-    ctx context.Context,
-    id string,
+	_ context.Context,
+	id string,
 ) (model.Exercise, error) {
-    for _, exercise := range r.exercises {
-        if exercise.ID == id {
-            return exercise, nil
-        }
-    }
+	for _, exercise := range r.exercises {
+		if exercise.ID == id {
+			return exercise, nil
+		}
+	}
 
-    return model.Exercise{}, model.ErrNotFound
+	return model.Exercise{}, model.ErrNotFound
 }
 
-// GetRandom mengembalikan satu data latihan simulasi.
 func (r *fakeExerciseRepository) GetRandom(
-    ctx context.Context,
-    level string,
-    topic string,
+	_ context.Context,
 ) (model.Exercise, error) {
-    if len(r.exercises) == 0 {
-        return model.Exercise{}, model.ErrNotFound
-    }
+	if r.randomErr != nil {
+		return model.Exercise{}, r.randomErr
+	}
 
-    return r.exercises[0], nil
+	if len(r.exercises) == 0 {
+		return model.Exercise{}, model.ErrNotFound
+	}
+
+	return r.exercises[0], nil
 }
 
-// TestListUsesDefaultLimit memastikan service menggunakan limit default 20.
 func TestListUsesDefaultLimit(t *testing.T) {
-    repo := &fakeExerciseRepository{}
-    svc := NewExerciseService(repo)
+	repo := &fakeExerciseRepository{}
+	svc := NewExerciseService(repo)
 
-    _, err := svc.List(context.Background(), model.ExerciseFilter{})
+	_, _, err := svc.List(
+		context.Background(),
+		model.ExerciseFilter{},
+	)
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
 
-    if err != nil {
-        t.Fatalf("expected no error, got %v", err)
-    }
-
-    if repo.lastFilter.Limit != 20 {
-        t.Errorf("expected limit 20, got %d", repo.lastFilter.Limit)
-    }
+	if repo.lastFilter.Limit != 20 {
+		t.Errorf(
+			"limit = %d, want 20",
+			repo.lastFilter.Limit,
+		)
+	}
 }
 
-// TestListRejectsInvalidLimit memastikan limit maksimal 50 diterapkan.
+func TestListAcceptsValidFilter(t *testing.T) {
+	repo := &fakeExerciseRepository{
+		exercises: []model.Exercise{
+			{
+				ID:         "exercise-001",
+				SentenceJA: "私は学生です。",
+			},
+		},
+		total: 1,
+	}
+	svc := NewExerciseService(repo)
+
+	exercises, total, err := svc.List(
+		context.Background(),
+		model.ExerciseFilter{
+			Search: "  私は  ",
+			UserID: "cognito-user-001",
+			Limit:  20,
+			Offset: 20,
+		},
+	)
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+
+	if len(exercises) != 1 {
+		t.Fatalf("exercise count = %d, want 1", len(exercises))
+	}
+
+	if total != 1 {
+		t.Fatalf("total = %d, want 1", total)
+	}
+
+	if repo.lastFilter.Search != "私は" {
+		t.Errorf(
+			"search = %q, want %q",
+			repo.lastFilter.Search,
+			"私は",
+		)
+	}
+
+	if repo.lastFilter.UserID != "cognito-user-001" {
+		t.Errorf(
+			"user ID = %q, want cognito-user-001",
+			repo.lastFilter.UserID,
+		)
+	}
+
+	if repo.lastFilter.Offset != 20 {
+		t.Errorf(
+			"offset = %d, want 20",
+			repo.lastFilter.Offset,
+		)
+	}
+}
+
 func TestListRejectsInvalidLimit(t *testing.T) {
-    repo := &fakeExerciseRepository{}
-    svc := NewExerciseService(repo)
+	repo := &fakeExerciseRepository{}
+	svc := NewExerciseService(repo)
 
-    _, err := svc.List(context.Background(), model.ExerciseFilter{
-        Limit: 100,
-    })
+	_, _, err := svc.List(
+		context.Background(),
+		model.ExerciseFilter{
+			Limit: 100,
+		},
+	)
 
-    if err != ErrInvalidFilter {
-        t.Errorf("expected ErrInvalidFilter, got %v", err)
-    }
+	if !errors.Is(err, ErrInvalidFilter) {
+		t.Fatalf(
+			"error = %v, want ErrInvalidFilter",
+			err,
+		)
+	}
 }
 
-// TestGetRandomReturnsExercise memastikan service dapat mengambil latihan random.
+func TestListRejectsNegativeOffset(t *testing.T) {
+	repo := &fakeExerciseRepository{}
+	svc := NewExerciseService(repo)
+
+	_, _, err := svc.List(
+		context.Background(),
+		model.ExerciseFilter{
+			Limit:  20,
+			Offset: -1,
+		},
+	)
+
+	if !errors.Is(err, ErrInvalidFilter) {
+		t.Fatalf(
+			"error = %v, want ErrInvalidFilter",
+			err,
+		)
+	}
+}
+
+func TestListRejectsLongSearch(t *testing.T) {
+	repo := &fakeExerciseRepository{}
+	svc := NewExerciseService(repo)
+
+	_, _, err := svc.List(
+		context.Background(),
+		model.ExerciseFilter{
+			Search: strings.Repeat("日", 121),
+			Limit:  20,
+		},
+	)
+
+	if !errors.Is(err, ErrInvalidFilter) {
+		t.Fatalf(
+			"error = %v, want ErrInvalidFilter",
+			err,
+		)
+	}
+}
+
 func TestGetRandomReturnsExercise(t *testing.T) {
-    repo := &fakeExerciseRepository{
-        exercises: []model.Exercise{
-            {
-                ID: "exercise-001",
-                SentenceJA: "私は学生です。",
-                JLPTLevel: "N5",
-            },
-        },
-    }
+	repo := &fakeExerciseRepository{
+		exercises: []model.Exercise{
+			{
+				ID:         "exercise-001",
+				SentenceJA: "私は学生です。",
+			},
+		},
+	}
+	svc := NewExerciseService(repo)
 
-    svc := NewExerciseService(repo)
+	result, err := svc.GetRandom(context.Background())
+	if err != nil {
+		t.Fatalf("GetRandom() error = %v", err)
+	}
 
-    result, err := svc.GetRandom(
-        context.Background(),
-        "N5",
-        "",
-    )
+	if result.ID != "exercise-001" {
+		t.Errorf(
+			"exercise ID = %q, want exercise-001",
+			result.ID,
+		)
+	}
+}
 
-    if err != nil {
-        t.Fatalf("expected no error, got %v", err)
-    }
+func TestGetRandomReturnsNotFoundWhenEmpty(t *testing.T) {
+	repo := &fakeExerciseRepository{}
+	svc := NewExerciseService(repo)
 
-    if result.ID != "exercise-001" {
-        t.Errorf("unexpected exercise ID: %s", result.ID)
-    }
+	_, err := svc.GetRandom(context.Background())
+
+	if !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf(
+			"error = %v, want ErrNotFound",
+			err,
+		)
+	}
 }

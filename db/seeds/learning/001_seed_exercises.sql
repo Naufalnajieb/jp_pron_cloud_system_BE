@@ -1,16 +1,12 @@
 INSERT INTO lessons (
     id,
     title,
-    jlpt_level,
-    topic,
     description
 )
 VALUES (
     '00000000-0000-4000-8000-000000000001',
     'Japanese Basic Sentences',
-    'N5',
-    'daily-conversation',
-    'Kalimat dasar bahasa Jepang untuk pemula'
+    'Kalimat bahasa Jepang untuk pembelajaran dan latihan pelafalan.'
 )
 ON CONFLICT (id) DO NOTHING;
 

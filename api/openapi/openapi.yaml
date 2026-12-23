@@ -8,7 +8,7 @@ info:
     Autentikasi menggunakan Amazon Cognito Access Token.
 
 servers:
-  - url: https://api.example.com
+  - url: https://koto-learning.duckdns.org
     description: Production API melalui Caddy reverse proxy.
 
 tags:
@@ -35,6 +35,11 @@ components:
 
     Exercise:
       type: object
+      required:
+        - id
+        - lesson_id
+        - sentence_ja
+        - translation
       properties:
         id:
           type: string
@@ -46,16 +51,41 @@ components:
           type: string
         reading_kana:
           type: string
+          nullable: true
         romaji:
           type: string
+          nullable: true
         translation:
-          type: string
-        jlpt_level:
-          type: string
-        topic:
           type: string
         reference_audio_key:
           type: string
+        source:
+          $ref: "#/components/schemas/ContentSource"
+        translation_source:
+          $ref: "#/components/schemas/ContentSource"
+        reading_source:
+          type: string
+        reading_author:
+          type: string
+        reading_reviewed:
+          type: boolean
+
+    ContentSource:
+      type: object
+      properties:
+        provider:
+          type: string
+        sentence_id:
+          type: integer
+          format: int64
+        author:
+          type: string
+        license:
+          type: string
+        url:
+          type: string
+        is_direct:
+          type: boolean
 
     ExerciseListResponse:
       type: object
@@ -70,6 +100,10 @@ components:
             page:
               type: integer
             page_size:
+              type: integer
+            total:
+              type: integer
+            total_pages:
               type: integer
 
     ExerciseResponse:
@@ -236,7 +270,6 @@ components:
       required:
         - user_id
         - display_name
-        - jlpt_level
         - daily_goal_minutes
       properties:
         user_id:
@@ -245,9 +278,6 @@ components:
         display_name:
           type: string
           maxLength: 80
-        jlpt_level:
-          type: string
-          enum: [N5, N4, N3, N2, N1]
         daily_goal_minutes:
           type: integer
           minimum: 5
@@ -263,16 +293,12 @@ components:
       type: object
       required:
         - display_name
-        - jlpt_level
         - daily_goal_minutes
       properties:
         display_name:
           type: string
           minLength: 1
           maxLength: 80
-        jlpt_level:
-          type: string
-          enum: [N5, N4, N3, N2, N1]
         daily_goal_minutes:
           type: integer
           minimum: 5
@@ -320,9 +346,14 @@ paths:
     get:
       tags:
         - Learning
-      summary: Mendapatkan daftar exercise
-      description: Endpoint konten belajar yang dapat diakses tanpa login.
-      security: []
+      summary: Mendapatkan daftar materi pembelajaran
+      description: >
+        Katalog materi Jepang-Indonesia dengan pencarian dan pagination.
+        Access Token bersifat opsional. Jika diberikan dan valid,
+        materi yang belum diselesaikan pengguna akan diprioritaskan.
+      security:
+        - CognitoBearer: []
+        - {}
       parameters:
         - name: page
           in: query
@@ -337,48 +368,42 @@ paths:
             minimum: 1
             maximum: 50
             default: 20
-        - name: level
+        - name: search
           in: query
           schema:
             type: string
-        - name: topic
-          in: query
-          schema:
-            type: string
+            maxLength: 120
       responses:
         "200":
-          description: Daftar exercise berhasil diambil.
+          description: Daftar materi berhasil diambil.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExerciseListResponse"
         "400":
-          description: Parameter tidak valid.
+          description: Parameter pagination atau pencarian tidak valid.
+        "401":
+          description: Access Token tidak valid.
+        "500":
+          description: Gagal mengambil materi.
 
   /api/v1/exercises/random:
     get:
       tags:
         - Learning
-      summary: Mendapatkan exercise acak
+      summary: Mendapatkan materi secara acak
       security: []
-      parameters:
-        - name: level
-          in: query
-          schema:
-            type: string
-        - name: topic
-          in: query
-          schema:
-            type: string
       responses:
         "200":
-          description: Exercise acak berhasil diambil.
+          description: Materi acak berhasil diambil.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExerciseResponse"
         "404":
-          description: Exercise tidak ditemukan.
+          description: Materi tidak ditemukan.
+        "500":
+          description: Gagal mengambil materi.
 
   /api/v1/exercises/{id}:
     get:
@@ -641,7 +666,7 @@ paths:
         - User Profile
       summary: Memperbarui profil pengguna yang sedang login
       description: >
-        Hanya display_name, jlpt_level, dan daily_goal_minutes yang dapat
+        Hanya display_name dan daily_goal_minutes yang dapat
         diperbarui. user_id selalu berasal dari Cognito Access Token.
       security:
         - CognitoBearer: []

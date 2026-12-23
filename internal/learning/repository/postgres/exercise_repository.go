@@ -1,264 +1,369 @@
 package postgres
 
 import (
-    "context"
-    "errors"
-    "fmt"
+	"context"
+	"errors"
+	"fmt"
 
-    "github.com/jackc/pgx/v5"
-    "github.com/jackc/pgx/v5/pgtype"
-    "github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/model"
-    "github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/repository"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/model"
+	"github.com/Naufalnajieb/jp_pron_cloud_system_BE/internal/learning/repository"
 )
 
-// ExerciseRepository mengakses materi latihan melalui PostgreSQL.
 type ExerciseRepository struct {
-    db *pgxpool.Pool
+	db *pgxpool.Pool
 }
 
-// NewExerciseRepository membuat repository materi latihan.
-func NewExerciseRepository(db *pgxpool.Pool) *ExerciseRepository {
-    return &ExerciseRepository{
-        db: db,
-    }
+func NewExerciseRepository(
+	db *pgxpool.Pool,
+) *ExerciseRepository {
+	return &ExerciseRepository{db: db}
 }
 
 type rowScanner interface {
-    Scan(dest ...any) error
+	Scan(dest ...any) error
 }
 
-const exerciseSelectQuery = `
-    SELECT
-        e.id::text,
-        e.lesson_id::text,
-        e.sentence_ja,
-        e.reading_kana,
-        e.romaji,
-        t.translation_text,
-        l.jlpt_level,
-        l.topic,
-        COALESCE(e.reference_audio_key, ''),
-        COALESCE(e.source_provider, ''),
-        e.source_sentence_id,
-        COALESCE(e.source_author, ''),
-        COALESCE(e.source_license, ''),
-        COALESCE(e.source_url, ''),
-        COALESCE(e.reading_source, 'manual'),
-        COALESCE(e.reading_author, ''),
-        e.reading_reviewed,
-        COALESCE(t.source_provider, ''),
-        t.source_sentence_id,
-        COALESCE(t.source_author, ''),
-        COALESCE(t.source_license, ''),
-        COALESCE(t.source_url, ''),
-        t.is_direct
-    FROM exercises e
-    JOIN lessons l
-        ON l.id = e.lesson_id
-    JOIN exercise_translations t
-        ON t.exercise_id = e.id
-        AND t.language_code = 'id'
-        AND t.is_direct = TRUE
-        AND t.is_reviewed = TRUE
-        AND e.content_reviewed = TRUE
+// Konten hanya ditampilkan jika pasangan Jepang–Indonesia berasal dari
+// sumber yang cocok dan terjemahannya berstatus direct serta reviewed.
+const exerciseFromWhere = `
+	FROM exercises e
+	JOIN exercise_translations t
+	  ON t.exercise_id = e.id
+	 AND t.language_code = 'id'
+	 AND t.is_direct = TRUE
+	 AND t.is_reviewed = TRUE
+	 AND (
+	      (
+	          e.source_provider IS NULL
+	          AND t.source_provider IS NULL
+	      )
+	      OR (
+	          e.source_provider = t.source_provider
+	          AND e.source_sentence_id = t.source_sentence_id
+	      )
+	 )
+	WHERE e.is_active = TRUE
+	  AND e.content_reviewed = TRUE
 `
 
-// scanExercise mengubah satu baris hasil query menjadi model Exercise.
-func scanExercise(row rowScanner) (model.Exercise, error) {
-    var exercise model.Exercise
-    var sourceSentenceID pgtype.Int8
-    var translationSentenceID pgtype.Int8
+const exerciseSelectQuery = `
+	SELECT
+	    e.id::text,
+	    e.lesson_id::text,
+	    e.sentence_ja,
+	    COALESCE(e.reading_kana, ''),
+	    COALESCE(e.romaji, ''),
+	    t.translation_text,
+	    COALESCE(e.reference_audio_key, ''),
+	    COALESCE(e.source_provider, ''),
+	    e.source_sentence_id,
+	    COALESCE(e.source_author, ''),
+	    COALESCE(e.source_license, ''),
+	    COALESCE(e.source_url, ''),
+	    COALESCE(e.reading_source, ''),
+	    COALESCE(e.reading_author, ''),
+	    e.reading_reviewed,
+	    COALESCE(t.source_provider, ''),
+	    t.source_sentence_id,
+	    COALESCE(t.source_author, ''),
+	    COALESCE(t.source_license, ''),
+	    COALESCE(t.source_url, ''),
+	    t.is_direct
+` + exerciseFromWhere
 
-    var sourceProvider string
-    var sourceAuthor string
-    var sourceLicense string
-    var sourceURL string
+func scanExercise(
+	row rowScanner,
+) (model.Exercise, error) {
+	var exercise model.Exercise
 
-    var translationProvider string
-    var translationAuthor string
-    var translationLicense string
-    var translationURL string
-    var translationIsDirect bool
+	var sourceSentenceID pgtype.Int8
+	var translationSentenceID pgtype.Int8
 
-    err := row.Scan(
-        &exercise.ID,
-        &exercise.LessonID,
-        &exercise.SentenceJA,
-        &exercise.ReadingKana,
-        &exercise.Romaji,
-        &exercise.Translation,
-        &exercise.JLPTLevel,
-        &exercise.Topic,
-        &exercise.ReferenceKey,
-        &sourceProvider,
-        &sourceSentenceID,
-        &sourceAuthor,
-        &sourceLicense,
-        &sourceURL,
-        &exercise.ReadingSource,
-        &exercise.ReadingAuthor,
-        &exercise.ReadingReviewed,
-        &translationProvider,
-        &translationSentenceID,
-        &translationAuthor,
-        &translationLicense,
-        &translationURL,
-        &translationIsDirect,
-    )
+	var sourceProvider string
+	var sourceAuthor string
+	var sourceLicense string
+	var sourceURL string
 
-    if errors.Is(err, pgx.ErrNoRows) {
-        return model.Exercise{}, model.ErrNotFound
-    }
+	var translationProvider string
+	var translationAuthor string
+	var translationLicense string
+	var translationURL string
 
-    if err != nil {
-        return model.Exercise{}, fmt.Errorf("scan exercise: %w", err)
-    }
+	var translationIsDirect bool
 
-    if sourceProvider != "" {
-        exercise.Source = &model.ContentSource{
-            Provider: sourceProvider,
-            Author: sourceAuthor,
-            License: sourceLicense,
-            URL: sourceURL,
-        }
+	err := row.Scan(
+		&exercise.ID,
+		&exercise.LessonID,
+		&exercise.SentenceJA,
+		&exercise.ReadingKana,
+		&exercise.Romaji,
+		&exercise.Translation,
+		&exercise.ReferenceKey,
+		&sourceProvider,
+		&sourceSentenceID,
+		&sourceAuthor,
+		&sourceLicense,
+		&sourceURL,
+		&exercise.ReadingSource,
+		&exercise.ReadingAuthor,
+		&exercise.ReadingReviewed,
+		&translationProvider,
+		&translationSentenceID,
+		&translationAuthor,
+		&translationLicense,
+		&translationURL,
+		&translationIsDirect,
+	)
 
-        if sourceSentenceID.Valid {
-            sentenceID := sourceSentenceID.Int64
-            exercise.Source.SentenceID = &sentenceID
-        }
-    }
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Exercise{}, model.ErrNotFound
+	}
 
-    if translationProvider != "" {
-        exercise.TranslationSource = &model.ContentSource{
-            Provider: translationProvider,
-            Author: translationAuthor,
-            License: translationLicense,
-            URL: translationURL,
-            IsDirect: translationIsDirect,
-        }
+	if err != nil {
+		return model.Exercise{}, fmt.Errorf(
+			"scan exercise: %w",
+			err,
+		)
+	}
 
-        if translationSentenceID.Valid {
-            sentenceID := translationSentenceID.Int64
-            exercise.TranslationSource.SentenceID = &sentenceID
-        }
-    }
+	if sourceProvider != "" {
+		exercise.Source = &model.ContentSource{
+			Provider: sourceProvider,
+			Author:   sourceAuthor,
+			License:  sourceLicense,
+			URL:      sourceURL,
+		}
 
-    return exercise, nil
+		if sourceSentenceID.Valid {
+			id := sourceSentenceID.Int64
+			exercise.Source.SentenceID = &id
+		}
+	}
+
+	if translationProvider != "" {
+		exercise.TranslationSource = &model.ContentSource{
+			Provider: translationProvider,
+			Author:   translationAuthor,
+			License:  translationLicense,
+			URL:      translationURL,
+			IsDirect: translationIsDirect,
+		}
+
+		if translationSentenceID.Valid {
+			id := translationSentenceID.Int64
+			exercise.TranslationSource.SentenceID = &id
+		}
+	}
+
+	return exercise, nil
 }
 
-// List mengambil materi aktif yang kana dan terjemahannya telah ditinjau.
+func buildExerciseWhere(
+	filter model.ExerciseFilter,
+) (string, []any) {
+	where := exerciseFromWhere + "\n"
+	args := make([]any, 0, 1)
+
+	if filter.Search != "" {
+		args = append(args, filter.Search)
+		position := len(args)
+
+		where += fmt.Sprintf(`
+			AND (
+			    strpos(lower(e.sentence_ja), lower($%d)) > 0
+			    OR strpos(
+			        lower(COALESCE(e.reading_kana, '')),
+			        lower($%d)
+			    ) > 0
+			    OR strpos(
+			        lower(COALESCE(e.romaji, '')),
+			        lower($%d)
+			    ) > 0
+			    OR strpos(
+			        lower(t.translation_text),
+			        lower($%d)
+			    ) > 0
+			)
+		`, position, position, position, position)
+	}
+
+	return where, args
+}
+
 func (r *ExerciseRepository) List(
-    ctx context.Context,
-    filter model.ExerciseFilter,
-) ([]model.Exercise, error) {
-    query := exerciseSelectQuery + `
-        WHERE e.is_active = TRUE
-        AND e.reading_reviewed = TRUE
-    `
+	ctx context.Context,
+	filter model.ExerciseFilter,
+) ([]model.Exercise, int, error) {
+	where, args := buildExerciseWhere(filter)
 
-    args := make([]any, 0, 4)
+	// Total digunakan frontend untuk menghitung jumlah halaman.
+	var total int
 
-    if filter.Level != "" {
-        args = append(args, filter.Level)
-        query += fmt.Sprintf(" AND l.jlpt_level = $%d", len(args))
-    }
+	countQuery := "SELECT COUNT(*) " + where
 
-    if filter.Topic != "" {
-        args = append(args, filter.Topic)
-        query += fmt.Sprintf(" AND l.topic = $%d", len(args))
-    }
+	if err := r.db.QueryRow(
+		ctx,
+		countQuery,
+		args...,
+	).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf(
+			"count exercises: %w",
+			err,
+		)
+	}
 
-    args = append(args, filter.Limit)
-    limitPosition := len(args)
+	query := exerciseSelectQuery
+	listArgs := append([]any(nil), args...)
 
-    args = append(args, filter.Offset)
-    offsetPosition := len(args)
+	// Filter yang sama digunakan pada query data.
+	if filter.Search != "" {
+		searchPosition := len(listArgs)
 
-    query += fmt.Sprintf(
-        " ORDER BY e.created_at DESC LIMIT $%d OFFSET $%d",
-        limitPosition,
-        offsetPosition,
-    )
+		query += fmt.Sprintf(`
+			AND (
+			    strpos(lower(e.sentence_ja), lower($%d)) > 0
+			    OR strpos(
+			        lower(COALESCE(e.reading_kana, '')),
+			        lower($%d)
+			    ) > 0
+			    OR strpos(
+			        lower(COALESCE(e.romaji, '')),
+			        lower($%d)
+			    ) > 0
+			    OR strpos(
+			        lower(t.translation_text),
+			        lower($%d)
+			    ) > 0
+			)
+		`,
+			searchPosition,
+			searchPosition,
+			searchPosition,
+			searchPosition,
+		)
+	}
 
-    rows, err := r.db.Query(ctx, query, args...)
-    if err != nil {
-        return nil, fmt.Errorf("list exercises: %w", err)
-    }
-    defer rows.Close()
+	userIDPosition := len(listArgs) + 1
+	listArgs = append(listArgs, filter.UserID)
 
-    exercises := make([]model.Exercise, 0)
+	limitPosition := len(listArgs) + 1
+	listArgs = append(listArgs, filter.Limit)
 
-    for rows.Next() {
-        exercise, err := scanExercise(rows)
-        if err != nil {
-            return nil, err
-        }
+	offsetPosition := len(listArgs) + 1
+	listArgs = append(listArgs, filter.Offset)
 
-        exercises = append(exercises, exercise)
-    }
+	query += fmt.Sprintf(`
+		ORDER BY
+		    CASE
+		        WHEN $%d = '' THEN 0
+		        WHEN EXISTS (
+		            SELECT 1
+		            FROM practice_sessions ps
+		            WHERE ps.user_id = $%d
+		              AND ps.exercise_id = e.id
+		              AND ps.status = 'completed'
+		        ) THEN 1
+		        ELSE 0
+		    END ASC,
+		    e.created_at DESC,
+		    e.id DESC
+		LIMIT $%d
+		OFFSET $%d
+	`,
+		userIDPosition,
+		userIDPosition,
+		limitPosition,
+		offsetPosition,
+	)
 
-    if err := rows.Err(); err != nil {
-        return nil, fmt.Errorf("iterate exercises: %w", err)
-    }
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		listArgs...,
+	)
 
-    return exercises, nil
+	if err != nil {
+		return nil, 0, fmt.Errorf(
+			"list exercises: %w",
+			err,
+		)
+	}
+
+	defer rows.Close()
+
+	exercises := make(
+		[]model.Exercise,
+		0,
+		filter.Limit,
+	)
+
+	for rows.Next() {
+		exercise, scanErr := scanExercise(rows)
+
+		if scanErr != nil {
+			return nil, 0, scanErr
+		}
+
+		exercises = append(exercises, exercise)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf(
+			"iterate exercises: %w",
+			err,
+		)
+	}
+
+	return exercises, total, nil
 }
 
-// GetByID mengambil satu materi berdasarkan ID.
 func (r *ExerciseRepository) GetByID(
-    ctx context.Context,
-    id string,
+	ctx context.Context,
+	id string,
 ) (model.Exercise, error) {
-    query := exerciseSelectQuery + `
-        WHERE e.id::text = $1
-        AND e.is_active = TRUE
-        AND e.reading_reviewed = TRUE
-        LIMIT 1
-    `
+	query := exerciseSelectQuery + `
+		AND e.id::text = $1
+		LIMIT 1
+	`
 
-    exercise, err := scanExercise(r.db.QueryRow(ctx, query, id))
-    if err != nil {
-        return model.Exercise{}, fmt.Errorf("get exercise by ID: %w", err)
-    }
+	exercise, err := scanExercise(
+		r.db.QueryRow(ctx, query, id),
+	)
 
-    return exercise, nil
+	if err != nil {
+		return model.Exercise{}, fmt.Errorf(
+			"get exercise by ID: %w",
+			err,
+		)
+	}
+
+	return exercise, nil
 }
 
-// GetRandom mengambil satu materi latihan secara acak.
 func (r *ExerciseRepository) GetRandom(
-    ctx context.Context,
-    level string,
-    topic string,
+	ctx context.Context,
 ) (model.Exercise, error) {
-    query := exerciseSelectQuery + `
-        WHERE e.is_active = TRUE
-        AND e.reading_reviewed = TRUE
-    `
+	query := exerciseSelectQuery + `
+		ORDER BY RANDOM()
+		LIMIT 1
+	`
 
-    args := make([]any, 0, 2)
+	exercise, err := scanExercise(
+		r.db.QueryRow(ctx, query),
+	)
 
-    if level != "" {
-        args = append(args, level)
-        query += fmt.Sprintf(" AND l.jlpt_level = $%d", len(args))
-    }
+	if err != nil {
+		return model.Exercise{}, fmt.Errorf(
+			"get random exercise: %w",
+			err,
+		)
+	}
 
-    if topic != "" {
-        args = append(args, topic)
-        query += fmt.Sprintf(" AND l.topic = $%d", len(args))
-    }
-
-    query += " ORDER BY RANDOM() LIMIT 1"
-
-    exercise, err := scanExercise(
-        r.db.QueryRow(ctx, query, args...),
-    )
-    if err != nil {
-        return model.Exercise{}, fmt.Errorf("get random exercise: %w", err)
-    }
-
-    return exercise, nil
+	return exercise, nil
 }
 
 var _ repository.ExerciseRepository = (*ExerciseRepository)(nil)
