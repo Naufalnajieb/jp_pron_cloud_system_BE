@@ -79,7 +79,7 @@ SELECT
             FROM pg_indexes
             WHERE schemaname = 'public'
             AND tablename = 'exercises'
-            AND indexname = 'idx_exercises_source_unique'
+            AND indexname IN ('idx_exercises_source_unique', 'idx_exercises_content_source')
             AND indexdef LIKE 'CREATE UNIQUE INDEX%'
             AND indexdef LIKE '%(source_provider, source_sentence_id)%'
             AND indexdef LIKE '%source_provider IS NOT NULL%'
