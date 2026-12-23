@@ -270,6 +270,7 @@ func (r *ExerciseRepository) List(
 		        ELSE 0
 		    END ASC,
 		    e.created_at DESC,
+		    COALESCE(e.source_sentence_id, 0) DESC,
 		    e.id DESC
 		LIMIT $%d
 		OFFSET $%d

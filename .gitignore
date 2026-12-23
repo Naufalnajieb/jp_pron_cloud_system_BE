@@ -9,8 +9,6 @@ __pycache__/
 
 # Downloaded external corpus and temporary review files
 db/imports/source/TALPCo/
-db/imports/talpco-jpn-id-review*.tsv
-db/imports/talpco-jpn-ind-approved.tsv
 
 *.log
 *.test

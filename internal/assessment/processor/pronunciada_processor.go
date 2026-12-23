@@ -429,13 +429,13 @@ func buildFeedback(
 		Provider:               "pronunciada",
 		ScoreScale:             "0-100",
 		EngineDetailScoreScale: "0-1",
-		ScoreInterpretation: "Skor keseluruhan adalah estimasi penerimaan " +
-			"pelafalan oleh penilai manusia; bukan persentase fonem yang benar.",
+		ScoreInterpretation: "Skor utama mengikuti nilai prob yang dikembalikan Pronunciada. " +
+			"Skor dimensi merupakan metrik terpisah dan tidak dihitung sebagai rata-rata.",
 		Scores:        normalizedScores,
 		AudioWarnings: audioWarnings,
 		Limitations: []string{
-			"Akurasi pitch accent leksikal bahasa Jepang tidak dilaporkan " +
-				"sebagai skor terpisah oleh integrasi ini.",
+			"Skor pitch accent, yaitu pola tinggi-rendah nada pada kata bahasa Jepang, " +
+				"belum tersedia sebagai dimensi penilaian terpisah.",
 		},
 		EngineResponse: json.RawMessage(
 			append([]byte(nil), responseBody...),

@@ -1,0 +1,2 @@
+# Offline Japanese reading and Hepburn romanization for TALPCo import.
+pykakasi==2.3.0

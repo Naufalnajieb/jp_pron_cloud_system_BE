@@ -16,7 +16,7 @@ KOTO menggunakan pendekatan guided speaking practice.
 Alur utama pengguna:
 
 1. Pengguna membuka dashboard.
-2. Pengguna memilih kalimat berdasarkan materi dan level JLPT.
+2. Pengguna memilih kalimat dari koleksi materi tanpa klasifikasi level JLPT.
 3. Pengguna membaca atau mendengarkan kalimat referensi.
 4. Pengguna merekam pelafalan melalui mikrofon browser.
 5. Backend menerima rekaman dan membuat assessment.
@@ -71,7 +71,29 @@ Setiap Go service memiliki pemisahan domain berdasarkan handler,
 service, repository, model, dan routes. Folder `cmd` berisi entry point
 untuk masing-masing service.
 
-## 4. Main request flow
+## 4. TALPCo learning materials
+
+Materi kalimat Jepang dan terjemahan Indonesia diimpor langsung dari
+TALPCo menggunakan `Sentence_ID` sebagai kunci pasangan. Dataset yang
+terdapat pada repository ini berisi 1.372 pasangan dan tidak diberi label
+JLPT atau topik. Hiragana dan romaji dibuat secara otomatis saat import
+menggunakan Pykakasi; hasil bacaan disimpan sebagai belum ditinjau karena
+bacaan kanji dapat bergantung pada konteks.
+
+Untuk menyiapkan dependency dan menjalankan validasi/import lokal:
+
+```powershell
+python -m pip install -r .\db\imports\requirements.txt
+python .\db\imports\import_talpco_direct.py
+python .\db\imports\import_talpco_direct.py --apply
+```
+
+Importer hanya menulis ke database lokal `jp_pron_local` dan menolak
+target database lain. Jalankan migration terbaru terlebih dahulu.
+Atribusi sumber: TALPCo, Nomoto, Okano, Moeljadi, dan Sawada (2018),
+CC BY 4.0, https://github.com/matbahasa/TALPCo.
+
+## 5. Main request flow
 
 ```text
 React Frontend

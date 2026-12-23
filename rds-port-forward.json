@@ -1,0 +1,7 @@
+{
+  "host": [
+    "jp-pron-prod-rds.c5842qymkxax.ap-southeast-1.rds.amazonaws.com"
+  ],
+  "portNumber": ["5432"],
+  "localPortNumber": ["15432"]
+}

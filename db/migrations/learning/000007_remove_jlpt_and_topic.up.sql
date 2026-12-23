@@ -15,7 +15,8 @@ ALTER TABLE exercises
 -- Remove obsolete classification metadata from the legacy staging table.
 -- Preserve the table itself for historical audit.
 ALTER TABLE IF EXISTS learning_content_staging
-    DROP CONSTRAINT IF EXISTS learning_content_staging_approval_check;
+    DROP CONSTRAINT IF EXISTS learning_content_staging_approval_check,
+    DROP CONSTRAINT IF EXISTS learning_content_staging_jlpt_check;
 
 DROP INDEX IF EXISTS idx_learning_content_staging_candidate_level;
 
